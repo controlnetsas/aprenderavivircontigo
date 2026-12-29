@@ -143,12 +143,6 @@ paginaInicio('Portal del terapeuta');
 </div>
 <?php endif; ?>
 
-<div class="card" style="margin-bottom:16px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between">
-  <div style="flex:1;min-width:230px"><h2 style="margin:0 0 4px">Mesa sistémica 3D</h2>
-    <span class="mut">Coloca figuras, oriéntalas y guarda la constelación. Aquí ves también las mesas de tus consultantes.</span></div>
-  <a class="btn btn-primary" href="/mesa-sistemica.php">Entrar a la mesa sistémica</a>
-</div>
-
 <div class="card" style="margin-bottom:16px">
   <h2 style="margin-top:0">Enviar una evaluación</h2>
   <p class="mut">Cada enlace es temporal: vence solo y se puede desactivar cuando quieras.</p>
