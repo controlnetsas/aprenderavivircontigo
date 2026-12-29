@@ -47,6 +47,7 @@ paginaInicio('Consultante: ' . $ev['nombre']);
   <p class="fila" style="margin-top:12px">
     <?php if ($ev['telefono']): ?><a class="btn btn-primary" target="_blank" rel="noopener" href="<?= h(linkWhatsApp($ev['telefono'], $msgWa)) ?>">Escribirle por WhatsApp</a><?php endif; ?>
     <?php if ($ev['estado'] === 'completada'): ?><a class="btn btn-outline" style="color:#fff;border-color:#fff" href="/informe.php?id=<?= (int)$ev['id'] ?>">Ver último informe</a><?php endif; ?>
+    <a class="btn btn-outline" style="color:#fff;border-color:#fff" href="/informe-integral.php?id=<?= (int)$ev['id'] ?>">Informe integral</a>
   </p>
 </div>
 

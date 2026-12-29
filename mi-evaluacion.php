@@ -128,7 +128,8 @@ paginaInicio('Mi evaluación');
   <?php if ($ev['estado'] === 'completada'): ?>
     <p>Tu informe se envió el <?= h(fechaCorta(substr((string)$ev['completada_en'], 0, 10))) ?>. Si cambias algo (por ejemplo, para una nueva consulta), puedes generarlo de nuevo: tu historial se conserva.</p>
     <p><a class="btn btn-outline-dark" target="_blank" rel="noopener" href="https://wa.me/<?= h(WHATSAPP_AVC) ?>?text=<?= rawurlencode('Hola Carlos, terminé mi evaluación inicial. Soy ' . $usuario['nombre'] . '. Informe: ' . SITIO_URL . '/informe.php?id=' . (int)$ev['id']) ?>">Avisar a mi terapeuta por WhatsApp</a>
-       <a class="btn btn-outline-dark" href="/informe.php?id=<?= (int)$ev['id'] ?>">Ver mi informe</a></p>
+       <a class="btn btn-outline-dark" href="/informe.php?id=<?= (int)$ev['id'] ?>">Ver mi informe</a>
+       <a class="btn btn-outline-dark" href="/informe-integral.php?id=<?= (int)$ev['id'] ?>">Informe integral</a></p>
   <?php else: ?>
     <p>Cuando completes los <?= $total ?> pasos, se genera tu informe y le llega a tu terapeuta por correo.</p>
   <?php endif; ?>
