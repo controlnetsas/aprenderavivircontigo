@@ -130,14 +130,14 @@ $cfg = json_encode(['csrf' => $csrf, 'id' => (int)($_GET['id'] ?? 0), 'esTerapeu
   <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
     <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label><input type="checkbox" id="v-nombres" checked> Nombres</label></div></section>
   <aside class="m-panel">
-    <div class="m-bloque"><label for="m-titulo">Título de la mesa</label><input id="m-titulo" maxlength="150" placeholder="Ej.: Mi familia de origen">
+    <div class="m-bloque"><label for="m-titulo">Título de la mesa</label><input id="m-titulo" autocomplete="off" maxlength="150" placeholder="Ej.: Mi familia de origen">
       <label for="m-tema">Tema</label><select id="m-tema"></select>
-      <div id="m-fila-cons"><label for="m-cons">Consultante</label><input id="m-cons" maxlength="80" placeholder="Nombre de la persona"></div>
+      <div id="m-fila-cons"><label for="m-cons">Consultante</label><input id="m-cons" autocomplete="off" maxlength="80" placeholder="Nombre de la persona"></div>
       <p class="m-mut" id="m-dueno"></p></div>
     <div class="m-bloque"><h2>1. Agrega figuras</h2><div id="m-roles" class="m-roles"></div></div>
     <div class="m-bloque" id="m-sel"><h2>2. Figura seleccionada</h2><p class="m-mut" id="m-sel-vacio">Toca una figura en el espacio para editarla.</p>
       <div id="m-sel-form" hidden>
-        <label for="m-nombre">Nombre</label><input id="m-nombre" maxlength="40">
+        <label for="m-nombre">Nombre</label><input id="m-nombre" autocomplete="off" maxlength="40">
         <label>Hacia dónde mira</label><div class="m-giro"><button type="button" id="g-izq" aria-label="Girar a la izquierda">↺ 15°</button><input type="range" id="g-rot" min="0" max="359" aria-label="Orientación"><button type="button" id="g-der" aria-label="Girar a la derecha">↻ 15°</button></div>
         <label for="g-mirar">Mirar hacia…</label><select id="g-mirar"></select>
         <p class="m-mut" id="m-dist"></p>
