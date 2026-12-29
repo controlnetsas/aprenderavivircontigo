@@ -120,7 +120,7 @@ paginaInicio('Portal del terapeuta');
 <div class="tp-hero">
   <h1>Portal del terapeuta</h1>
   <p>Hola, <?= h(primerNombre($terapeuta['nombre'])) ?>. Aquí envías evaluaciones y revisas lo que llega.
-     <a href="/cambiar-clave.php">Cambiar contraseña</a> · <a href="/membresia.php">Mi cuenta</a></p>
+     <a href="/cambiar-clave.php">Cambiar contraseña</a> · <a href="/membresia.php">Mi cuenta</a> · <a href="/mesa-sistemica.php">Mesa sistémica 3D</a></p>
 </div>
 
 <div class="stats">
@@ -142,6 +142,12 @@ paginaInicio('Portal del terapeuta');
   </p>
 </div>
 <?php endif; ?>
+
+<div class="card" style="margin-bottom:16px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+  <div style="flex:1;min-width:230px"><h2 style="margin:0 0 4px">Mesa sistémica 3D</h2>
+    <span class="mut">Coloca figuras, oriéntalas y guarda la constelación. Aquí ves también las mesas de tus consultantes.</span></div>
+  <a class="btn btn-primary" href="/mesa-sistemica.php">Entrar a la mesa sistémica</a>
+</div>
 
 <div class="card" style="margin-bottom:16px">
   <h2 style="margin-top:0">Enviar una evaluación</h2>
