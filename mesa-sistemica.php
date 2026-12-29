@@ -36,7 +36,14 @@ function mesaTemas() {
   return ['familia' => 'Familia de origen', 'pareja' => 'Pareja', 'hijos' => 'Hijos', 'trabajo' => 'Trabajo y vocación',
           'salud' => 'Salud o síntoma', 'dinero' => 'Dinero y abundancia', 'otro' => 'Otro tema'];
 }
-function mesaRoles() { return ['yo','padre','madre','hermano','pareja','hijo','abuelo','abuela','tio','fallecido','excluido','sintoma','otro']; }
+function mesaRoles() { return ['yo','padre','madre','hermano','hermana','pareja','hijo','hija','abuelo','abuela','tio','tia','adulto','nino','fallecido','excluido','aborto','culpa','sintoma','otro']; }
+function mesaAspectos() { return ['hombre','mujer','abuelo','abuela','joven_m','joven_f','nino','nina','bebe','neutro']; }
+// Una figura sin el rol real (lo que ve el consultante cuando el terapeuta eligió "a ciegas")
+function mesaOcultarRoles($datos) {
+  if (!is_array($datos) || empty($datos['ciego']) || !empty($datos['revelado'])) return $datos;
+  foreach ($datos['figuras'] as $i => $f) { $datos['figuras'][$i]['rol'] = 'otro'; $datos['figuras'][$i]['nombre'] = ''; }
+  $datos['oculto'] = true; return $datos;
+}
 function mesaJson($d, $c = 200) { http_response_code($c); header('Content-Type: application/json; charset=utf-8'); echo json_encode($d, JSON_UNESCAPED_UNICODE); exit; }
 function mesaPuede($fila, $u, $esT) { return $fila && ($esT || (int)$fila['usuario_id'] === (int)$u['id']); }
 
@@ -50,10 +57,13 @@ if (isset($_GET['api'])) {
     mesaJson(['mesas' => $q->fetchAll(PDO::FETCH_ASSOC)]);
   }
   if ($api === 'cargar') {
-    $q = $pdo->prepare("SELECT c.*, u.nombre AS dueno FROM constelaciones c LEFT JOIN usuarios u ON u.id = c.usuario_id WHERE c.id = ?");
+    $q = $pdo->prepare("SELECT c.*, u.nombre AS dueno, u.email AS dueno_email FROM constelaciones c LEFT JOIN usuarios u ON u.id = c.usuario_id WHERE c.id = ?");
     $q->execute([(int)($_GET['id'] ?? 0)]); $f = $q->fetch(PDO::FETCH_ASSOC);
     if (!mesaPuede($f, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
-    mesaJson(['id' => (int)$f['id'], 'titulo' => $f['titulo'], 'tema' => $f['tema'], 'dueno' => $f['dueno'], 'datos' => json_decode($f['datos'], true)]);
+    $dd = json_decode($f['datos'], true);
+    if (!$esTerapeuta) $dd = mesaOcultarRoles($dd);
+    mesaJson(['id' => (int)$f['id'], 'titulo' => $f['titulo'], 'tema' => $f['tema'], 'dueno' => $f['dueno'], 'mio' => (int)$f['usuario_id'] === (int)$usuario['id'],
+              'dueno_email' => $esTerapeuta ? $f['dueno_email'] : null, 'datos' => $dd]);
   }
   if ($_SERVER['REQUEST_METHOD'] !== 'POST') mesaJson(['error' => 'Método no permitido'], 405);
   $enviado = $_SERVER['HTTP_X_CSRF'] ?? '';
@@ -73,26 +83,50 @@ if (isset($_GET['api'])) {
     $d = $in['datos'] ?? null;
     if ($titulo === '' || !is_array($d) || !isset($d['figuras']) || !is_array($d['figuras'])) mesaJson(['error' => 'Escribe un título para tu mesa.'], 400);
     if (count($d['figuras']) > 40) mesaJson(['error' => 'Máximo 40 figuras.'], 400);
+    $id = (int)($in['id'] ?? 0);
+    $previo = null;
+    if ($id) {
+      $q = $pdo->prepare("SELECT id, usuario_id, datos FROM constelaciones WHERE id = ?"); $q->execute([$id]); $previo = $q->fetch(PDO::FETCH_ASSOC);
+      if (!mesaPuede($previo, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
+    }
+    $dPrev = $previo ? (json_decode($previo['datos'], true) ?: []) : [];
+    $ciego = $esTerapeuta ? !empty($d['ciego']) : !empty($dPrev['ciego']);
+    $revelado = $esTerapeuta ? !empty($d['revelado']) : !empty($dPrev['revelado']);
+    $bloqueado = !$esTerapeuta && $ciego && !$revelado; // el consultante no puede cambiar roles ni agregar/quitar figuras
+    $rolesPrev = [];
+    foreach (($dPrev['figuras'] ?? []) as $fp) $rolesPrev[(int)($fp['id'] ?? 0)] = $fp;
     $fig = [];
     foreach ($d['figuras'] as $f) {
-      if (!is_array($f) || !in_array($f['rol'] ?? '', mesaRoles(), true)) continue;
-      $fig[] = ['id' => (int)($f['id'] ?? count($fig) + 1), 'rol' => $f['rol'],
-        'nombre' => mb_substr(trim((string)($f['nombre'] ?? '')), 0, 40),
+      if (!is_array($f)) continue;
+      $fid = (int)($f['id'] ?? count($fig) + 1);
+      if ($bloqueado) { if (!isset($rolesPrev[$fid])) continue; $rol = $rolesPrev[$fid]['rol']; $nombre = (string)($rolesPrev[$fid]['nombre'] ?? ''); }
+      else { if (!in_array($f['rol'] ?? '', mesaRoles(), true)) continue; $rol = $f['rol']; $nombre = mb_substr(trim((string)($f['nombre'] ?? '')), 0, 40); }
+      $asp = (string)($f['aspecto'] ?? ''); if (!in_array($asp, mesaAspectos(), true)) $asp = 'neutro';
+      $fig[] = ['id' => $fid, 'rol' => $rol, 'nombre' => $nombre, 'aspecto' => $asp,
         'x' => max(-12, min(12, round((float)($f['x'] ?? 0), 3))), 'z' => max(-12, min(12, round((float)($f['z'] ?? 0), 3))),
-        'rot' => round(fmod((float)($f['rot'] ?? 0), 6.2832), 3)];
+        'rot' => round(fmod((float)($f['rot'] ?? 0), 6.2832), 3),
+        'tam' => max(0.5, min(1.8, round((float)($f['tam'] ?? 1), 2))), 'acostado' => !empty($f['acostado'])];
     }
-    $datos = json_encode(['figuras' => $fig, 'consultante' => mb_substr(trim((string)($d['consultante'] ?? '')), 0, 80), 'notas' => mb_substr(trim((string)($d['notas'] ?? '')), 0, 2000)], JSON_UNESCAPED_UNICODE);
+    $meet = trim((string)($d['meet'] ?? ''));
+    if ($meet !== '' && !preg_match('~^https://meet\.google\.com/[a-z0-9\-]{3,40}(\?[A-Za-z0-9=&_.%\-]{0,100})?$~i', $meet)) mesaJson(['error' => 'El enlace de Meet no es válido. Debe verse así: https://meet.google.com/abc-defg-hij'], 400);
+    $datos = json_encode(['figuras' => $fig, 'consultante' => mb_substr(trim((string)($d['consultante'] ?? '')), 0, 80), 'notas' => mb_substr(trim((string)($d['notas'] ?? '')), 0, 2000), 'meet' => $meet,
+                          'ciego' => $ciego, 'revelado' => $revelado], JSON_UNESCAPED_UNICODE);
+    $duenoNuevo = 0;
+    $correo = $esTerapeuta ? mb_strtolower(trim((string)($in['consultante_email'] ?? ''))) : '';
+    if ($correo !== '') {
+      $qu = $pdo->prepare("SELECT id FROM usuarios WHERE LOWER(email) = ?"); $qu->execute([$correo]); $duenoNuevo = (int)$qu->fetchColumn();
+      if (!$duenoNuevo) mesaJson(['error' => 'No encontramos a ningún consultante con ese correo. Debe tener cuenta en la plataforma.'], 400);
+    }
     $mini = (string)($in['miniatura'] ?? '');
     if ($mini !== '' && (strpos($mini, 'data:image/jpeg;base64,') !== 0 || strlen($mini) > 80000)) $mini = '';
-    $id = (int)($in['id'] ?? 0);
     if ($id) {
-      $q = $pdo->prepare("SELECT id, usuario_id FROM constelaciones WHERE id = ?"); $q->execute([$id]); $f = $q->fetch(PDO::FETCH_ASSOC);
-      if (!mesaPuede($f, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
-      $pdo->prepare("UPDATE constelaciones SET titulo = ?, tema = ?, datos = ?, miniatura = ?, actualizado_en = NOW() WHERE id = ?")->execute([$titulo, $tema, $datos, $mini ?: null, $id]);
+      $dueno = $duenoNuevo ?: (int)$previo['usuario_id'];
+      $pdo->prepare("UPDATE constelaciones SET usuario_id = ?, titulo = ?, tema = ?, datos = ?, miniatura = ?, actualizado_en = NOW() WHERE id = ?")->execute([$dueno, $titulo, $tema, $datos, $mini ?: null, $id]);
     } else {
-      $n = $pdo->prepare("SELECT COUNT(*) FROM constelaciones WHERE usuario_id = ?"); $n->execute([$usuario['id']]);
-      if ((int)$n->fetchColumn() >= 60) mesaJson(['error' => 'Llegaste al máximo de 60 mesas. Borra alguna para crear otra.'], 400);
-      $pdo->prepare("INSERT INTO constelaciones (usuario_id, titulo, tema, datos, miniatura) VALUES (?,?,?,?,?)")->execute([$usuario['id'], $titulo, $tema, $datos, $mini ?: null]);
+      $dueno = $duenoNuevo ?: (int)$usuario['id'];
+      $n = $pdo->prepare("SELECT COUNT(*) FROM constelaciones WHERE usuario_id = ?"); $n->execute([$dueno]);
+      if ((int)$n->fetchColumn() >= 60) mesaJson(['error' => 'Se llegó al máximo de 60 mesas. Borra alguna para crear otra.'], 400);
+      $pdo->prepare("INSERT INTO constelaciones (usuario_id, titulo, tema, datos, miniatura) VALUES (?,?,?,?,?)")->execute([$dueno, $titulo, $tema, $datos, $mini ?: null]);
       $id = (int)$pdo->lastInsertId();
     }
     mesaJson(['ok' => true, 'id' => $id]);
@@ -124,7 +158,7 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
 .m-mut{color:var(--mut);font-size:14px}
 .m-aviso{font-size:12.5px;color:var(--mut);margin:14px 0 0}
 .m-btn{background:var(--oro);color:var(--azul);border:0;border-radius:30px;padding:13px 24px;font-weight:600;font-size:15px;cursor:pointer;text-decoration:none;display:inline-block}
-.m-btn:hover{filter:brightness(.96)}.m-btn.m-sec{background:#fff;border:2px solid var(--azul)}
+[hidden]{display:none!important}#m-video .m-btn{margin:6px 8px 6px 0;font-size:14px;padding:10px 18px}#m-video .m-btn-pri{background:var(--azul);color:#fff}#m-video h3{margin:0 0 6px}.m-btn:hover{filter:brightness(.96)}.m-btn.m-sec{background:#fff;border:2px solid var(--azul)}
 /* lista */
 .m-lista{max-width:1000px;margin:0 auto;padding:22px 18px 60px}
 .m-hero{background:linear-gradient(135deg,#211A33,#3a2c55);color:#fff;border-radius:20px;padding:28px 26px;margin-bottom:22px}
@@ -147,7 +181,7 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
 .m-bloque{border-bottom:1px solid var(--borde);padding:12px 0}.m-bloque:last-of-type{border-bottom:0}
 .m-bloque h2{font-size:15px;margin:0 0 10px;color:var(--rosa)}
 .m-panel label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
-.m-panel input[type=text],.m-panel input:not([type]),.m-panel select,.m-panel textarea{width:100%;padding:10px 12px;border:1.5px solid #d9cfbd;border-radius:10px;font:inherit;font-size:15px;background:#fff}
+.m-panel input[type=text],.m-panel input[type=email],.m-panel input:not([type]),.m-panel select,.m-panel textarea{width:100%;padding:10px 12px;border:1.5px solid #d9cfbd;border-radius:10px;font:inherit;font-size:15px;background:#fff}
 .m-panel input:focus,.m-panel select:focus,.m-panel textarea:focus{outline:none;border-color:var(--oro);box-shadow:0 0 0 3px rgba(245,195,67,.35)}
 .m-roles{display:flex;flex-wrap:wrap;gap:8px}
 .m-rol{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1.5px solid #d9cfbd;border-radius:22px;padding:7px 13px;font:500 13.5px Poppins,Arial,sans-serif;cursor:pointer}
@@ -159,7 +193,16 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
 .m-msg{min-height:22px;font-size:14px;margin:10px 0 0}.m-msg.ok{color:#2e7d4a}.m-msg.err{color:#c0485a}
 .m-frase{background:#fdf6e4;border-left:4px solid var(--oro);border-radius:10px;padding:9px 12px;margin:8px 0;font-style:italic;font-size:15px}
 .m-frases-t{font-size:14px;margin:0 0 6px}
+.m-gal{position:absolute;left:8px;top:8px;bottom:8px;width:96px;overflow-y:auto;background:rgba(255,255,255,.9);border:1px solid var(--borde);border-radius:14px;padding:6px;display:flex;flex-direction:column;gap:6px;z-index:5}
+.m-gal h4{margin:2px 0 0;font:600 11px Poppins,Arial,sans-serif;text-align:center;color:var(--mut)}
+.m-gal button{background:#fff;border:2px solid transparent;border-radius:12px;padding:2px 2px 4px;cursor:pointer;font:500 11px Poppins,Arial,sans-serif;color:var(--azul);text-align:center}
+.m-gal button:hover{border-color:var(--oro);background:#fffaf0}.m-gal button.on{border-color:var(--azul)}
+.m-gal img{width:100%;display:block;border-radius:8px}
+.m-leyenda{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--mut);margin:6px 0 0}.m-leyenda i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.m-fila-chk{display:flex;gap:8px;align-items:flex-start;font-weight:400;font-size:14px;margin:8px 0}.m-fila-chk input{margin-top:4px}
+.m-tamtxt{font-weight:600;color:var(--rosa)}
 @media(max-width:860px){
+  .m-gal{top:auto;left:8px;right:8px;bottom:8px;width:auto;height:96px;flex-direction:row;overflow-x:auto;overflow-y:hidden}.m-gal button{min-width:64px}.m-gal h4{display:none}
   .m-editor{display:block;height:auto}
   #m-canvas-wrap{height:62vh;min-height:340px;flex:none}
   .m-panel{border-left:0;border-top:1px solid var(--borde)}
@@ -180,24 +223,39 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
 </main>
 <?php else: ?>
 <main class="m-editor">
-  <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
-    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label><input type="checkbox" id="v-nombres" checked> Nombres</label></div></section>
+  <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
+    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label><input type="checkbox" id="v-nombres" checked> Nombres</label><label><input type="checkbox" id="v-galeria" checked> Personajes</label><label><input type="checkbox" id="v-simples"> Figuras simples</label></div>
+    <div class="m-leyenda" style="padding:0 14px 8px;background:#fff"><span><i style="background:#F5C343"></i>Adelante</span><span><i style="background:#5b7fb5"></i>Atrás</span><span><i style="background:#C2607D"></i>Derecha</span><span><i style="background:#5aa469"></i>Izquierda</span></div></section>
   <aside class="m-panel">
     <div class="m-bloque"><label for="m-titulo">Título de la mesa</label><input id="m-titulo" autocomplete="off" maxlength="150" placeholder="Ej.: Mi familia de origen">
       <label for="m-tema">Tema</label><select id="m-tema"></select>
       <div id="m-fila-cons"><label for="m-cons">Consultante</label><input id="m-cons" autocomplete="off" maxlength="80" placeholder="Nombre de la persona"></div>
+      <div id="m-fila-ter">
+        <label for="m-email">Correo del consultante</label><input id="m-email" type="email" autocomplete="off" maxlength="120" placeholder="Para que la mesa le aparezca en su cuenta">
+        <label class="m-fila-chk"><input type="checkbox" id="m-ciego"><span><b>Representantes a ciegas.</b> El consultante no ve los roles: solo «Representante 1, 2…» y elige qué personaje representa a cada uno.</span></label>
+        <label class="m-fila-chk" id="m-fila-rev"><input type="checkbox" id="m-revelado"><span>Revelar los roles al consultante</span></label></div>
       <p class="m-mut" id="m-dueno"></p></div>
-    <div class="m-bloque"><h2>1. Agrega figuras</h2><div id="m-roles" class="m-roles"></div></div>
+    <div class="m-bloque" id="m-b-roles"><h2>1. Agrega figuras</h2><div id="m-roles" class="m-roles"></div></div>
+    <p class="m-mut" id="m-ciego-aviso" hidden>Cada representante lleva un rol que solo conoce tu terapeuta. Toca una figura y elige a su derecha, en «Personajes», cuál lo representa. Cámbiale el tamaño, acuéstala o gírala como lo sientas.</p>
     <div class="m-bloque" id="m-sel"><h2>2. Figura seleccionada</h2><p class="m-mut" id="m-sel-vacio">Toca una figura en el espacio para editarla.</p>
       <div id="m-sel-form" hidden>
-        <label for="m-nombre">Nombre</label><input id="m-nombre" autocomplete="off" maxlength="40">
+        <div id="m-fila-nombre"><label for="m-nombre">Nombre</label><input id="m-nombre" autocomplete="off" maxlength="40"></div>
+        <label for="g-tam">Tamaño: <span class="m-tamtxt" id="m-tam-txt">mediano</span></label><input type="range" id="g-tam" min="50" max="180" step="5" value="100" aria-label="Tamaño de la figura">
+        <label class="m-fila-chk"><input type="checkbox" id="g-acostado"><span>Acostado/a (en el suelo)</span></label>
+        <p class="m-mut">Aspecto: toca un personaje en la columna de la izquierda.</p>
         <label>Hacia dónde mira</label><div class="m-giro"><button type="button" id="g-izq" aria-label="Girar a la izquierda">↺ 15°</button><input type="range" id="g-rot" min="0" max="359" aria-label="Orientación"><button type="button" id="g-der" aria-label="Girar a la derecha">↻ 15°</button></div>
         <label for="g-mirar">Mirar hacia…</label><select id="g-mirar"></select>
         <p class="m-mut" id="m-dist"></p>
         <button type="button" class="m-peligro" id="m-quitar">Quitar esta figura</button></div></div>
     <div class="m-bloque"><h2>3. Frases para decir</h2><div id="m-frases"><p class="m-mut">Selecciona una figura. Si está mirando a otra, verás frases que le puede decir.</p></div></div>
+    <div class="m-bloque" id="m-video"><h3>Videollamada</h3>
+      <div id="m-fila-meet"><p class="m-mut">Crea la reunión en Google Meet, copia el enlace y pégalo aquí. Quien abra esta mesa verá el botón para unirse.</p>
+        <a class="m-btn" href="https://meet.google.com/new" target="_blank" rel="noopener" id="m-meet-nueva">Crear reunión en Meet</a>
+        <label for="m-meet">Enlace de la reunión</label><input id="m-meet" autocomplete="off" maxlength="200" placeholder="https://meet.google.com/abc-defg-hij"></div>
+      <a class="m-btn m-btn-pri" id="m-meet-unir" href="#" target="_blank" rel="noopener" hidden>Unirme a la videollamada</a>
+      <p class="m-mut">En Meet, usa «Presentar ahora» y elige esta pestaña para que la otra persona vea la mesa mientras la mueves.</p></div>
     <div class="m-bloque"><label for="m-notas">Notas de la mesa</label><textarea id="m-notas" rows="3" maxlength="2000" placeholder="Lo que sentiste o notaste al ver la mesa"></textarea></div>
-    <div class="m-acciones"><button type="button" class="m-btn" id="m-guardar">Guardar mesa</button><button type="button" class="m-btn m-sec" id="m-imagen">Descargar imagen</button><button type="button" class="m-btn m-sec" id="m-borrar" hidden>Borrar mesa</button></div>
+    <div class="m-acciones"><button type="button" class="m-btn" id="m-guardar">Guardar mesa</button><button type="button" class="m-btn m-sec" id="m-imagen">Descargar imagen</button><button type="button" class="m-btn m-sec" id="m-diagrama">Descargar diagrama</button><button type="button" class="m-btn m-sec" id="m-borrar" hidden>Borrar mesa</button></div>
     <p id="m-msg" class="m-msg" role="status"></p>
     <p class="m-aviso">Ejercicio complementario. Las frases son apoyo para reflexionar y no sustituyen un acompañamiento terapéutico.</p>
   </aside>
@@ -243,20 +301,46 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
 
   /* ================= EDITOR ================= */
   var ROLES = {
-    yo:       { et: 'Yo',               color: 0xF5C343, esc: 1 },
-    padre:    { et: 'Padre',            color: 0x3b6ea5, esc: 1 },
-    madre:    { et: 'Madre',            color: 0xd86a8d, esc: 1 },
-    hermano:  { et: 'Hermano/a',        color: 0x5aa6a0, esc: 0.95 },
-    pareja:   { et: 'Pareja',           color: 0x8a6bbd, esc: 1 },
-    hijo:     { et: 'Hijo/a',           color: 0x7bbd8f, esc: 0.75 },
-    abuelo:   { et: 'Abuelo',           color: 0x6f7f95, esc: 1.05 },
-    abuela:   { et: 'Abuela',           color: 0xb98aa0, esc: 1.05 },
-    tio:      { et: 'Tío/a',            color: 0xc79a5b, esc: 1 },
-    fallecido:{ et: 'Fallecido/a',      color: 0x9a94a6, esc: 1, opaca: 0.55 },
-    excluido: { et: 'Excluido/ausente', color: 0xd9d4e0, esc: 1, opaca: 0.5 },
-    sintoma:  { et: 'Tema o síntoma',   color: 0x8c2f39, esc: 1, cubo: true },
-    otro:     { et: 'Otro',             color: 0x777777, esc: 1 }
+    yo:       { et: 'Yo',               color: 0xF5C343, g: '' },
+    padre:    { et: 'Padre',            color: 0x3b6ea5, g: 'm' },
+    madre:    { et: 'Madre',            color: 0xd86a8d, g: 'f' },
+    hermano:  { et: 'Hermano',          color: 0x5aa6a0, g: 'm' },
+    hermana:  { et: 'Hermana',          color: 0x4f9a9a, g: 'f' },
+    pareja:   { et: 'Pareja',           color: 0x8a6bbd, g: '' },
+    hijo:     { et: 'Hijo',             color: 0x7bbd8f, g: 'm' },
+    hija:     { et: 'Hija',             color: 0x6fb585, g: 'f' },
+    abuelo:   { et: 'Abuelo',           color: 0x6f7f95, g: 'm' },
+    abuela:   { et: 'Abuela',           color: 0xb98aa0, g: 'f' },
+    tio:      { et: 'Tío',              color: 0xc79a5b, g: 'm' },
+    tia:      { et: 'Tía',              color: 0xcfa36a, g: 'f' },
+    adulto:   { et: 'Adulto',           color: 0x7d7a8c, g: '' },
+    nino:     { et: 'Niño/a',           color: 0xf0914a, g: '' },
+    fallecido:{ et: 'Fallecido/a',      color: 0x9a94a6, g: '', opaca: 0.55 },
+    excluido: { et: 'Excluido/ausente', color: 0xd9d4e0, g: '', opaca: 0.5 },
+    aborto:   { et: 'Aborto / no nacido', color: 0xcbb8e8, g: '', opaca: 0.7 },
+    culpa:    { et: 'Culpa',            color: 0x3a3640, g: '', roca: true },
+    sintoma:  { et: 'Tema o síntoma',   color: 0x8c2f39, g: '', cubo: true },
+    otro:     { et: 'Otro',             color: 0x777777, g: '' }
   };
+  // Personajes (aspectos). alto = escala del cuerpo; hs = tamaño de la cabeza (más grande = más tierno)
+  var PERS = {
+    hombre:  { et: 'Hombre',  g: 'm', alto: 1.0,  hs: 1.12, piel: 0xf0c9a4, pelo: 0x3a2a22, pe: 'corto', ropa: 0x3f7d5a, pant: 0x2b3a55, lentes: true },
+    mujer:   { et: 'Mujer',   g: 'f', alto: 0.94, hs: 1.12, piel: 0xf3cfb0, pelo: 0xd9a441, pe: 'largo', ropa: 0xe0788f, falda: true },
+    abuelo:  { et: 'Abuelo',  g: 'm', alto: 0.93, hs: 1.12, piel: 0xe9c2a0, pelo: 0xcfcfd6, pe: 'calvo', ropa: 0x6f7f95, pant: 0x4a4a55, bigote: true },
+    abuela:  { et: 'Abuela',  g: 'f', alto: 0.88, hs: 1.12, piel: 0xe9c2a0, pelo: 0xd5d5dc, pe: 'mono',  ropa: 0xb98aa0, falda: true },
+    joven_m: { et: 'Joven',   g: 'm', alto: 0.86, hs: 1.2,  piel: 0xe8bf9a, pelo: 0x5a3a28, pe: 'corto', ropa: 0x5aa6a0, pant: 0x3b4660 },
+    joven_f: { et: 'Joven',   g: 'f', alto: 0.84, hs: 1.2,  piel: 0xf1cbb0, pelo: 0x20202a, pe: 'largo', ropa: 0x8a6bbd, pant: 0x3b3b55 },
+    nino:    { et: 'Niño',    g: 'm', alto: 0.62, hs: 1.4,  piel: 0xf0c9a4, pelo: 0x7a4a2a, pe: 'corto', ropa: 0xf0914a, pant: 0x4a5a7a },
+    nina:    { et: 'Niña',    g: 'f', alto: 0.6,  hs: 1.4,  piel: 0xe8bf9a, pelo: 0x20202a, pe: 'largo', ropa: 0xe58aa8, falda: true },
+    bebe:    { et: 'Bebé',    g: '',  alto: 0.34, hs: 1.7,  piel: 0xf6dcc8, pelo: 0xe8c9a0, pe: 'calvo', ropa: 0xf3ecff, pant: 0xf3ecff },
+    neutro:  { et: 'Neutro',  g: '',  alto: 0.95, hs: 1.12, piel: 0xe8d5c0, pelo: 0x8a8594, pe: 'calvo', ropa: 0xb7b2c2, pant: 0x8f8aa0 }
+  };
+  var ASP_ORDEN = ['hombre', 'mujer', 'abuelo', 'abuela', 'joven_m', 'joven_f', 'nino', 'nina', 'bebe', 'neutro'];
+  var ASP_DEF = { yo: 'neutro', padre: 'hombre', madre: 'mujer', hermano: 'joven_m', hermana: 'joven_f', pareja: 'neutro', hijo: 'nino', hija: 'nina',
+    abuelo: 'abuelo', abuela: 'abuela', tio: 'hombre', tia: 'mujer', adulto: 'neutro', nino: 'nino', fallecido: 'neutro', excluido: 'neutro', aborto: 'bebe', otro: 'neutro' };
+  function aspectoDe(f) { return PERS[f.aspecto] ? f.aspecto : (ASP_DEF[f.rol] || 'neutro'); }
+  function look(f) { var p = {}, b = PERS[aspectoDe(f)]; for (var k in b) p[k] = b[k]; if (f.rol === 'yo') p.ropa = 0xF5C343; return p; }
+  function genero(f) { var g = ROLES[f.rol].g; if (g) return g; return (PERS[aspectoDe(f)] || {}).g || ''; }
   var FRASES = {
     padre: ['Querido papá, te veo.', 'Tú eres grande y yo soy pequeño/a. Te honro como mi papá.', 'Gracias por la vida: la tomo, con todo lo que costó.', 'Lo que es tuyo lo dejo contigo, con amor. Yo hago lo mío.'],
     madre: ['Querida mamá, te veo.', 'Tú eres grande y yo soy pequeño/a. Te honro como mi mamá.', 'Gracias por la vida: la tomo, con todo lo que costó.', 'Te tomo como mi mamá y tomo mi vida de ti.'],
@@ -270,6 +354,13 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
     excluido: ['Te veo. Perteneces a esta familia.', 'Aquí tienes un lugar y lo que se dijo de ti ya no te deja afuera.', 'Eres parte de mi corazón y de este sistema.'],
     sintoma: ['Te veo y te reconozco. ¿A quién me recuerdas?', '¿Qué viniste a mostrarme? Estoy escuchando.', 'Gracias por avisarme. Voy a mirar lo que me dices.'],
     yo: ['Te veo: tú también tienes tu lugar.', 'Aquí estás. Te miro.'],
+    aborto: ['Te veo. Eres mi hermano/a y tienes un lugar en mi corazón.', 'Tú eres el primero/la primera, yo vengo después. Te honro.', 'Lo que pasó fue de los grandes. Tú no estás solo/a.', 'Descansa. Yo me quedo con la vida.'],
+    culpa: ['Te veo. ¿De quién eres?', 'Lo que no es mío lo devuelvo con respeto.', 'Yo no cargo con lo que no me corresponde. Cada uno lleva lo suyo.', 'Pongo esta carga en su lugar y me quedo con lo que sí es mío.'],
+    adulto: ['Tú eres grande y yo soy pequeño/a. Te veo.', 'Lo que es tuyo lo dejo contigo.'],
+    nino: ['Tú eres pequeño/a. Yo me ocupo de lo mío; tú puedes ser niño/a.', 'Te veo y tienes un lugar.'],
+    hermana: ['Tú eres mi hermana y yo soy tu hermano/a. Te veo.', 'Cada uno tiene su lugar. Yo tomo el mío.', 'Tienes un lugar en mi corazón.'],
+    hija: ['Tú eres mi hija. Te veo y tienes un lugar en mi corazón.', 'Lo mío lo cargo yo; tú puedes ser pequeña.', 'Te dejo ir a tu camino, con amor.'],
+    tia: ['Te veo y te doy un lugar.', 'Lo que te pasó es tuyo; yo lo miro con respeto.'],
     otro: ['Te veo.', 'Tienes un lugar en este sistema.']
   };
   var PROPIAS = {
@@ -277,7 +368,7 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
     _: ['Aquí estoy. Esto es lo que siento: …', 'Miro a quién tengo delante y le digo lo que no he dicho.']
   };
 
-  var state = { id: CFG.id || 0, figuras: [], sel: null, sig: 1, sucio: false, miradas: true, nombres: true };
+  var state = { id: CFG.id || 0, figuras: [], sel: null, sig: 1, sucio: false, miradas: true, nombres: true, simples: false, ciego: false, revelado: false };
   var objs = {}; // id -> {grupo, sprite, anillo, mirada}
   var $ = function (id) { return document.getElementById(id); };
 
@@ -292,21 +383,41 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
     scene = new THREE.Scene(); scene.background = new THREE.Color(0xf6efe1);
-    camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100); camera.position.set(0, 7.5, 10.5);
+    camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100); camera.position.set(0, 11, 15);
     scene.add(new THREE.HemisphereLight(0xffffff, 0xd9c9a8, 0.85));
     var sol = new THREE.DirectionalLight(0xffffff, 0.7); sol.position.set(5, 10, 6); sol.castShadow = true;
     sol.shadow.mapSize.set(1024, 1024); var sc = sol.shadow.camera; sc.left = -10; sc.right = 10; sc.top = 10; sc.bottom = -10; scene.add(sol);
-    var piso = new THREE.Mesh(new THREE.CircleGeometry(8.4, 80), new THREE.MeshStandardMaterial({ color: 0xfbf4e4, roughness: 1 }));
+    var L = 8.5; // la mesa es un cuadrado de 17 x 17
+    var piso = new THREE.Mesh(new THREE.PlaneGeometry(2 * L, 2 * L), new THREE.MeshStandardMaterial({ color: 0xfbf4e4, roughness: 1 }));
     piso.rotation.x = -Math.PI / 2; piso.receiveShadow = true; scene.add(piso);
-    [2, 4, 6, 8].forEach(function (r) {
-      var anillo = new THREE.Mesh(new THREE.RingGeometry(r - 0.015, r + 0.015, 96), new THREE.MeshBasicMaterial({ color: 0xcdb98f, transparent: true, opacity: 0.8 }));
-      anillo.rotation.x = -Math.PI / 2; anillo.position.y = 0.005; scene.add(anillo);
+    // Bordes de colores: adelante (hacia donde mira «Yo» al inicio), atrás, derecha e izquierda
+    var LADOS = [
+      { t: 'ADELANTE',  c: 0xF5C343, x: 0,  z: -L, w: 2 * L, h: 0.7 },
+      { t: 'ATRÁS',     c: 0x5b7fb5, x: 0,  z: L,  w: 2 * L, h: 0.7 },
+      { t: 'DERECHA',   c: 0xC2607D, x: L,  z: 0,  w: 0.7, h: 2 * L },
+      { t: 'IZQUIERDA', c: 0x5aa469, x: -L, z: 0,  w: 0.7, h: 2 * L }
+    ];
+    LADOS.forEach(function (l) {
+      var b = new THREE.Mesh(new THREE.PlaneGeometry(l.w, l.h), new THREE.MeshBasicMaterial({ color: l.c }));
+      b.rotation.x = -Math.PI / 2; b.position.set(l.x * (l.w > l.h ? 1 : 0.959), 0.01, l.z * (l.w > l.h ? 0.959 : 1)); scene.add(b);
+      var c = document.createElement('canvas'); c.width = 512; c.height = 96; var g = c.getContext('2d');
+      g.font = '700 54px Poppins, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#' + ('000000' + l.c.toString(16)).slice(-6); g.fillText(l.t, 256, 50);
+      var tx = new THREE.CanvasTexture(c), sp = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.86), new THREE.MeshBasicMaterial({ map: tx, transparent: true }));
+      sp.rotation.x = -Math.PI / 2; sp.position.set(l.x * (l.w > l.h ? 0 : 1.1), 0.012, l.z * (l.w > l.h ? 1.1 : 0));
+      if (l.w < l.h) sp.rotation.z = (l.x > 0) ? Math.PI / 2 : -Math.PI / 2;
+      if (l.t === 'ATRÁS') sp.position.z = L * 1.1; scene.add(sp);
+    });
+    [-4.25, 0, 4.25].forEach(function (v) {
+      [[v, 0, 0.03, 2 * L - 1.4], [0, v, 2 * L - 1.4, 0.03]].forEach(function (a) {
+        var ln = new THREE.Mesh(new THREE.PlaneGeometry(a[2], a[3]), new THREE.MeshBasicMaterial({ color: 0xe5d8b8 }));
+        ln.rotation.x = -Math.PI / 2; ln.position.set(a[0], 0.006, a[1]); scene.add(ln);
+      });
     });
     scene.add(figGrupo);
     canvas.addEventListener('pointerdown', alBajar); // antes que OrbitControls, para poder desactivarlo al arrastrar una figura
     controls = new THREE.OrbitControls(camera, canvas);
-    controls.enableDamping = true; controls.enablePan = false; controls.minDistance = 4; controls.maxDistance = 24;
-    controls.maxPolarAngle = Math.PI / 2 - 0.04; controls.target.set(0, 0.6, 0);
+    controls.enableDamping = true; controls.enablePan = false; controls.minDistance = 4; controls.maxDistance = 30;
+    controls.maxPolarAngle = Math.PI / 2 - 0.04; controls.target.set(0, 0.2, 0);
     canvas.addEventListener('pointermove', alMover); window.addEventListener('pointerup', alSoltar); canvas.addEventListener('pointercancel', alSoltar);
     window.addEventListener('resize', ajustar); ajustar();
     (function bucle() {
@@ -323,7 +434,13 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
   }
 
   // ---------- figuras ----------
-  function etiqueta(f) { return f.nombre || ROLES[f.rol].et; }
+  function oculto() { return state.ciego && !state.revelado && !CFG.esTerapeuta; }
+  function indice(f) { return state.figuras.indexOf(f); }
+  function etiqueta(f) {
+    if (oculto()) return 'Representante ' + (indice(f) + 1);
+    var n = f.nombre || ROLES[f.rol].et;
+    return (state.ciego && CFG.esTerapeuta) ? (indice(f) + 1) + ' · ' + n : n;
+  }
   function crearSprite(texto) {
     var c = document.createElement('canvas'); c.width = 384; c.height = 96; var g = c.getContext('2d');
     g.font = '600 38px Poppins, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -335,36 +452,99 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
     var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false }));
     s.scale.set(2.4, 0.6, 1); s.renderOrder = 10; return s;
   }
+  // ---- personaje 3D estilo caricatura ----
+  function mkHumano(p, opaca) {
+    var G = new THREE.Group();
+    function M(c) { return new THREE.MeshStandardMaterial({ color: c, roughness: 0.62, transparent: !!opaca, opacity: opaca || 1 }); }
+    var piel = M(p.piel), ropa = M(p.ropa), pant = M(p.pant || 0x3a3a4a), pelo = M(p.pelo), negro = new THREE.MeshStandardMaterial({ color: 0x211A33, roughness: 0.5 });
+    function add(par, geo, mat, x, y, z) { var m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); par.add(m); return m; }
+    if (p.falda) {
+      add(G, new THREE.CylinderGeometry(0.2, 0.38, 0.62, 24), ropa, 0, 0.62, 0);
+      add(G, new THREE.CylinderGeometry(0.065, 0.06, 0.36, 12), piel, -0.1, 0.18, 0); add(G, new THREE.CylinderGeometry(0.065, 0.06, 0.36, 12), piel, 0.1, 0.18, 0);
+    } else {
+      add(G, new THREE.CylinderGeometry(0.095, 0.085, 0.76, 14), pant, -0.1, 0.38, 0); add(G, new THREE.CylinderGeometry(0.095, 0.085, 0.76, 14), pant, 0.1, 0.38, 0);
+    }
+    add(G, new THREE.BoxGeometry(0.17, 0.08, 0.26), negro, -0.1, 0.04, 0.04); add(G, new THREE.BoxGeometry(0.17, 0.08, 0.26), negro, 0.1, 0.04, 0.04);
+    add(G, new THREE.CylinderGeometry(0.22, 0.25, 0.72, 24), ropa, 0, 1.12, 0);
+    [-1, 1].forEach(function (sg) {
+      var a = add(G, new THREE.CylinderGeometry(0.062, 0.056, 0.62, 12), ropa, sg * 0.32, 1.15, 0); a.rotation.z = sg * 0.18;
+      add(G, new THREE.SphereGeometry(0.068, 12, 10), piel, sg * 0.375, 0.83, 0);
+    });
+    var H = new THREE.Group(); H.position.set(0, 1.5, 0); H.scale.setScalar(p.hs || 1.12); G.add(H);
+    var cy = 0.3;
+    add(H, new THREE.SphereGeometry(0.27, 28, 20), piel, 0, cy, 0);
+    [-1, 1].forEach(function (sg) { add(H, new THREE.SphereGeometry(0.05, 10, 8), piel, sg * 0.27, cy, 0);
+      add(H, new THREE.SphereGeometry(0.052, 12, 10), M(0xffffff), sg * 0.095, cy + 0.03, 0.235);
+      add(H, new THREE.SphereGeometry(0.03, 10, 8), negro, sg * 0.095, cy + 0.03, 0.275); });
+    add(H, new THREE.SphereGeometry(0.036, 10, 8), M(p.piel === 0xf6dcc8 ? 0xefc7ae : 0xd9a98a), 0, cy - 0.03, 0.27);
+    var boca = add(H, new THREE.TorusGeometry(0.06, 0.011, 8, 14, Math.PI), negro, 0, cy - 0.085, 0.255); boca.rotation.z = Math.PI;
+    if (p.pe !== 'calvo') {
+      var cap = add(H, new THREE.SphereGeometry(0.29, 26, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), pelo, 0, cy, -0.01); cap.rotation.x = -0.45;
+      if (p.pe === 'largo') { var l = add(H, new THREE.SphereGeometry(0.27, 20, 16), pelo, 0, cy - 0.12, -0.13); l.scale.set(1.08, 1.45, 0.72); }
+      if (p.pe === 'mono') add(H, new THREE.SphereGeometry(0.1, 14, 12), pelo, 0, cy + 0.3, -0.12);
+    } else if (p.pelo === 0xcfcfd6) {
+      [-1, 1].forEach(function (sg) { add(H, new THREE.SphereGeometry(0.075, 10, 8), pelo, sg * 0.25, cy + 0.02, -0.04); });
+    }
+    if (p.bigote) { var b = add(H, new THREE.SphereGeometry(0.07, 10, 8), pelo, 0, cy - 0.065, 0.27); b.scale.set(1.5, 0.45, 0.5); }
+    if (p.lentes) { [-1, 1].forEach(function (sg) { add(H, new THREE.TorusGeometry(0.075, 0.012, 8, 20), negro, sg * 0.095, cy + 0.03, 0.285); }); add(H, new THREE.BoxGeometry(0.05, 0.012, 0.012), negro, 0, cy + 0.04, 0.29); }
+    G.scale.setScalar(p.alto * 0.95);
+    G.userData.tope = (1.5 + 0.3 * (p.hs || 1.12) + 0.3 * (p.hs || 1.12)) * p.alto * 0.95; // altura aproximada
+    return G;
+  }
   function construir(f) {
     var R = ROLES[f.rol], g = new THREE.Group(); g.userData.figId = f.id;
+    var colBase = oculto() ? 0xb9b4c4 : R.color;
     var mat = new THREE.MeshStandardMaterial({ color: R.color, roughness: 0.55, transparent: !!R.opaca, opacity: R.opaca || 1 });
-    var base = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.46, 0.08, 32), mat); base.position.y = 0.04; g.add(base);
+    var baseMat = new THREE.MeshStandardMaterial({ color: colBase, roughness: 0.55 });
+    var base = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.46, 0.08, 32), baseMat); base.position.y = 0.04; g.add(base);
+    var cuerpo = new THREE.Group(), tope = 2.0, ojos = 1.8, esc = 1;
     if (R.cubo) {
-      var cubo = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), mat); cubo.position.y = 0.5; cubo.rotation.y = 0.6; g.add(cubo);
+      var cubo = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), mat); cubo.position.y = 0.5; cubo.rotation.y = 0.6; cuerpo.add(cubo); tope = 1.2; ojos = 0.5;
+    } else if (R.roca) {
+      var roca = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), mat); roca.position.y = 0.6; roca.scale.set(1, 0.85, 1); cuerpo.add(roca);
+      var roca2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), mat); roca2.position.set(0.42, 0.28, 0.2); cuerpo.add(roca2); tope = 1.3; ojos = 0.6;
+    } else if (state.simples) {
+      var mc = new THREE.MeshStandardMaterial({ color: R.color, roughness: 0.55, transparent: !!R.opaca, opacity: R.opaca || 1 });
+      var co = new THREE.Mesh(new THREE.ConeGeometry(0.37, 1.15, 28), mc); co.position.y = 0.655; cuerpo.add(co);
+      var ca = new THREE.Mesh(new THREE.SphereGeometry(0.24, 24, 18), mc); ca.position.y = 1.5; cuerpo.add(ca);
+      var na = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.24, 14), new THREE.MeshStandardMaterial({ color: 0x211A33 }));
+      na.rotation.x = Math.PI / 2; na.position.set(0, 1.5, 0.3); cuerpo.add(na); tope = 1.85; ojos = 1.5;
+      esc = ROLES[f.rol].esc || 1;
     } else {
-      var cuerpo = new THREE.Mesh(new THREE.ConeGeometry(0.37, 1.15, 28), mat); cuerpo.position.y = 0.655; g.add(cuerpo);
-      var cabeza = new THREE.Mesh(new THREE.SphereGeometry(0.24, 24, 18), mat); cabeza.position.y = 1.5; g.add(cabeza);
-      var nariz = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.24, 14), new THREE.MeshStandardMaterial({ color: 0x211A33 }));
-      nariz.rotation.x = Math.PI / 2; nariz.position.set(0, 1.5, 0.3); g.add(nariz);
+      var h = mkHumano(look(f), R.opaca); cuerpo.add(h); tope = h.userData.tope; ojos = tope * 0.88;
     }
-    g.traverse(function (m) { if (m.isMesh) m.castShadow = true; });
-    g.scale.setScalar(R.esc);
+    cuerpo.traverse(function (m) { if (m.isMesh) m.castShadow = true; });
+    g.add(cuerpo);
     var anillo = new THREE.Mesh(new THREE.RingGeometry(0.56, 0.7, 40), new THREE.MeshBasicMaterial({ color: 0x211A33, side: THREE.DoubleSide }));
     anillo.rotation.x = -Math.PI / 2; anillo.position.y = 0.02; anillo.visible = false; g.add(anillo);
-    var geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1.5, 0.34), new THREE.Vector3(0, 1.5, 2.6)]);
-    var mirada = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xC2607D, transparent: true, opacity: 0.75 }));
-    mirada.visible = !R.cubo && state.miradas; g.add(mirada);
-    var sprite = crearSprite(etiqueta(f)); sprite.position.set(0, 2.25, 0); g.add(sprite);
-    sprite.visible = state.nombres;
-    figGrupo.add(g); objs[f.id] = { grupo: g, sprite: sprite, anillo: anillo, mirada: mirada, mat: mat };
+    var geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.02, 0.34), new THREE.Vector3(0, 0.02, 2.6)]);
+    var mirada = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xC2607D, transparent: true, opacity: 0.75 })); g.add(mirada);
+    var sprite = crearSprite(etiqueta(f)); g.add(sprite);
+    figGrupo.add(g);
+    objs[f.id] = { grupo: g, cuerpo: cuerpo, sprite: sprite, anillo: anillo, mirada: mirada, base: base, tope: tope, ojos: ojos };
+    aplicarForma(f);
+  }
+  // tamaño, postura (de pie o acostada), mirada y etiqueta
+  function aplicarForma(f) {
+    var o = objs[f.id]; if (!o) return; var R = ROLES[f.rol], t = f.tam || 1;
+    o.grupo.scale.setScalar(t);
+    var ac = !!f.acostado;
+    o.cuerpo.rotation.x = ac ? -Math.PI / 2 : 0;
+    o.cuerpo.position.set(0, ac ? 0.3 : 0, ac ? o.tope * 0.5 : 0);
+    o.mirada.position.y = ac ? 0 : o.ojos; o.mirada.visible = state.miradas && !ac && !R.cubo && !R.roca;
+    o.sprite.position.set(0, ac ? 0.9 : o.tope + 0.35, ac ? 0 : 0);
+    o.sprite.visible = state.nombres;
     colocar(f);
   }
   function colocar(f) { var o = objs[f.id]; o.grupo.position.set(f.x, 0, f.z); o.grupo.rotation.y = f.rot; }
+  function reconstruir(f) { var o = objs[f.id]; if (o) { figGrupo.remove(o.grupo); delete objs[f.id]; } construir(f); o = objs[f.id]; o.anillo.visible = (state.sel === f.id); }
+  function reconstruirTodo() { state.figuras.forEach(reconstruir); }
   function porId(id) { for (var i = 0; i < state.figuras.length; i++) if (state.figuras[i].id === id) return state.figuras[i]; return null; }
   function refrescarEtiqueta(f) {
     var o = objs[f.id]; o.grupo.remove(o.sprite); o.sprite.material.map.dispose(); o.sprite.material.dispose();
-    o.sprite = crearSprite(etiqueta(f)); o.sprite.position.set(0, 2.25, 0); o.sprite.visible = state.nombres; o.grupo.add(o.sprite);
+    o.sprite = crearSprite(etiqueta(f)); o.grupo.add(o.sprite); aplicarForma(f);
   }
+  function refrescarEtiquetas() { state.figuras.forEach(refrescarEtiqueta); }
   function posLibre() {
     for (var r = 2.2; r < 7.2; r += 1.0) for (var a = 0; a < 12; a++) {
       var ang = a * Math.PI / 6 + r, x = Math.sin(ang) * r, z = Math.cos(ang) * r, ok = true;
@@ -375,8 +555,10 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
   }
   function agregar(rol, datos) {
     if (state.figuras.length >= 40) { mensaje('Máximo 40 figuras.', true); return null; }
+    if (!datos && oculto()) return null;
     var p = posLibre();
-    var f = datos || { id: state.sig, rol: rol, nombre: '', x: p.x, z: p.z, rot: Math.atan2(-p.x, -p.z) };
+    var f = datos || { id: state.sig, rol: rol, nombre: '', x: p.x, z: p.z, rot: Math.atan2(-p.x, -p.z), tam: 1, acostado: false, aspecto: state.ciego ? 'neutro' : (ASP_DEF[rol] || 'neutro') };
+    if (f.tam == null) f.tam = 1; f.acostado = !!f.acostado; if (!PERS[f.aspecto]) f.aspecto = ASP_DEF[f.rol] || 'neutro';
     if (f.id >= state.sig) state.sig = f.id + 1;
     state.figuras.push(f); construir(f);
     if (!datos) { marcar(); seleccionar(f.id); }
@@ -385,7 +567,7 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
   function quitar(id) {
     var o = objs[id]; if (!o) return; figGrupo.remove(o.grupo); delete objs[id];
     state.figuras = state.figuras.filter(function (f) { return f.id !== id; });
-    state.sel = null; marcar(); panelSel(); frases();
+    state.sel = null; marcar(); refrescarEtiquetas(); panelSel(); frases();
   }
 
   // ---------- selección y arrastre ----------
@@ -416,8 +598,8 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
   function alMover(ev) {
     if (!arrastre) { canvas.style.cursor = figuraBajo(ev) != null ? 'grab' : ''; return; }
     var pt = new THREE.Vector3(); rayo(ev); if (!raycaster.ray.intersectPlane(plano, pt)) return;
-    var f = porId(arrastre.id), x = pt.x + arrastre.dx, z = pt.z + arrastre.dz, d = Math.hypot(x, z);
-    if (d > 7.7) { x *= 7.7 / d; z *= 7.7 / d; }
+    var f = porId(arrastre.id), x = pt.x + arrastre.dx, z = pt.z + arrastre.dz;
+    x = Math.max(-7.7, Math.min(7.7, x)); z = Math.max(-7.7, Math.min(7.7, z));
     f.x = x; f.z = z; colocar(f); marcar(); canvas.style.cursor = 'grabbing'; distancias(); frases();
   }
   function alSoltar(ev) {
@@ -435,11 +617,18 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
   function panelSel() {
     var f = porId(state.sel), form = $('m-sel-form');
     $('m-sel-vacio').hidden = !!f; form.hidden = !f; if (!f) return;
+    $('m-fila-nombre').hidden = oculto(); $('m-quitar').hidden = oculto();
     $('m-nombre').value = f.nombre; $('m-nombre').placeholder = ROLES[f.rol].et;
+    $('g-tam').value = Math.round((f.tam || 1) * 100); textoTam(f); $('g-acostado').checked = !!f.acostado;
+    document.querySelectorAll('#m-gal button').forEach(function (b) { b.classList.toggle('on', b.dataset.asp === aspectoDe(f)); });
     $('g-rot').value = Math.round(((f.rot * 180 / Math.PI) % 360 + 360) % 360);
     var s = $('g-mirar'); s.textContent = ''; s.appendChild(new Option('Elegir figura…', ''));
     state.figuras.forEach(function (o) { if (o.id !== f.id) s.appendChild(new Option(etiqueta(o), String(o.id))); });
     distancias();
+  }
+  function textoTam(f) {
+    var t = f.tam || 1, w = t < 0.75 ? 'muy pequeño/a' : t < 0.93 ? 'pequeño/a' : t <= 1.12 ? 'mediano/a' : t <= 1.35 ? 'grande' : 'muy grande';
+    $('m-tam-txt').textContent = w + ' (' + Math.round(t * 100) + '%)';
   }
   function distancias() {
     var f = porId(state.sel), p = $('m-dist'); if (!f) return;
@@ -461,11 +650,202 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
   function frases() {
     var cont = $('m-frases'), f = porId(state.sel); cont.textContent = '';
     if (!f) { cont.appendChild(el('p', 'm-mut', 'Selecciona una figura. Si está mirando a otra, verás frases que le puede decir.')); return; }
+    if (oculto()) { cont.appendChild(el('p', 'm-mut', 'Las frases aparecen cuando tu terapeuta revele los roles de los representantes.')); return; }
     var b = objetivoDeMirada(f), lista, titulo;
     if (b) { titulo = etiqueta(f) + ' mira a ' + etiqueta(b) + '. Puede decirle, en voz alta y con calma:'; lista = FRASES[b.rol] || FRASES.otro; }
     else { titulo = etiqueta(f) + ' no mira a nadie en particular. Frases para empezar:'; lista = PROPIAS[f.rol] || PROPIAS._; }
     cont.appendChild(el('p', 'm-frases-t', titulo));
     lista.forEach(function (t) { cont.appendChild(el('div', 'm-frase', '«' + t + '»')); });
+  }
+
+  // ---------- galería de personajes (miniaturas 3D) ----------
+  function construirGaleria() {
+    var gal = $('m-gal'), r;
+    try { r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); } catch (e) { gal.hidden = true; return; }
+    r.setSize(150, 190, false); r.setClearColor(0xf6efe1, 1);
+    var sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight(0xffffff, 0xd9c9a8, 1.0));
+    var dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(3, 5, 6); sc.add(dl);
+    var cam = new THREE.PerspectiveCamera(30, 150 / 190, 0.1, 50);
+    ASP_ORDEN.forEach(function (a) {
+      var h = mkHumano(PERS[a]), t = h.userData.tope; sc.add(h);
+      var d = Math.max(t * 1.5, 1.6) / (2 * Math.tan(15 * Math.PI / 180)) * 1.25;
+      cam.position.set(d * 0.38, t * 0.55, d); cam.lookAt(0, t * 0.46, 0); r.render(sc, cam);
+      var b = el('button'); b.type = 'button'; b.dataset.asp = a; b.title = PERS[a].et;
+      var im = el('img'); im.alt = PERS[a].et; im.src = r.domElement.toDataURL('image/png'); b.appendChild(im); b.appendChild(document.createTextNode(PERS[a].et));
+      b.addEventListener('click', function () {
+        var f = porId(state.sel); if (!f) { mensaje('Primero toca una figura en la mesa y luego elige su personaje.', true); return; }
+        f.aspecto = a; reconstruir(f); marcar(); panelSel();
+      });
+      gal.appendChild(b); sc.remove(h);
+    });
+    r.dispose(); if (r.forceContextLoss) r.forceContextLoss();
+  }
+
+  // ---------- diagrama descargable (estilo caricatura) ----------
+  function hexc(c) { return '#' + ('000000' + c.toString(16)).slice(-6); }
+  function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+  function envolver(g, texto, maxW) {
+    var pal = String(texto).split(' '), ln = [], act = '';
+    pal.forEach(function (w) { var t = act ? act + ' ' + w : w; if (g.measureText(t).width > maxW && act) { ln.push(act); act = w; } else act = t; });
+    if (act) ln.push(act); return ln;
+  }
+  var INK = '#211A33';
+  function avatar2D(g, cx, y, u, f, nitido) {
+    var R = ROLES[f.rol], t = f.tam || 1, op = R.opaca || 1;
+    g.save(); g.translate(cx, y); g.globalAlpha = op; g.lineJoin = 'round'; g.lineCap = 'round';
+    if (f.acostado) { g.translate(0, -u * 0.35 * t); g.rotate(-Math.PI / 2); g.translate(0, 0); }
+    g.scale(t, t); g.lineWidth = 3.2 / t; g.strokeStyle = INK;
+    if (R.roca) {
+      g.fillStyle = '#3a3640'; g.beginPath(); [[-.6, 0], [-.7, -.55], [-.2, -1.0], [.45, -.9], [.7, -.4], [.55, 0]].forEach(function (p, i) { g[i ? 'lineTo' : 'moveTo'](p[0] * u * .6, p[1] * u * .9); }); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#fff'; g.font = '700 ' + u * .5 + 'px Poppins,Arial'; g.textAlign = 'center'; g.fillText('!', 0, -u * .3); g.restore(); return;
+    }
+    if (R.cubo) { g.fillStyle = '#8c2f39'; rr(g, -u * .3, -u * .6, u * .6, u * .6, 8); g.fill(); g.stroke(); g.restore(); return; }
+    var p = look(f), a = Math.max(p.alto, 0.5), hs = p.hs || 1.1, S = u * a; // S = altura de referencia
+    var piel = hexc(p.piel), ropa = hexc(p.ropa), pant = hexc(p.pant || 0x3a3a4a), pelo = hexc(p.pelo);
+    var legL = S * 0.36, torsoH = S * 0.38, hr = S * 0.15 * hs;
+    // piernas / falda
+    if (p.falda) { g.fillStyle = piel; [-1, 1].forEach(function (sg) { rr(g, sg * S * .07 - S * .03, -legL, S * .06, legL, 4); g.fill(); g.stroke(); });
+      g.fillStyle = ropa; g.beginPath(); g.moveTo(-S * .12, -legL - torsoH * .1); g.lineTo(S * .12, -legL - torsoH * .1); g.lineTo(S * .22, -legL * .75); g.lineTo(-S * .22, -legL * .75); g.closePath(); g.fill(); g.stroke(); }
+    else { g.fillStyle = pant; [-1, 1].forEach(function (sg) { rr(g, sg * S * .065 - S * .05, -legL, S * .1, legL, 5); g.fill(); g.stroke(); }); }
+    g.fillStyle = INK; [-1, 1].forEach(function (sg) { rr(g, sg * S * .065 - S * .06, -S * .03, S * .12, S * .04, 3); g.fill(); });
+    // brazos
+    g.strokeStyle = INK; [-1, 1].forEach(function (sg) {
+      g.lineWidth = S * 0.085 + 3.2; g.beginPath(); g.moveTo(sg * S * .14, -legL - torsoH * .88); g.lineTo(sg * S * .26, -legL - torsoH * .12); g.stroke();
+      g.strokeStyle = ropa; g.lineWidth = S * 0.085; g.beginPath(); g.moveTo(sg * S * .14, -legL - torsoH * .88); g.lineTo(sg * S * .26, -legL - torsoH * .12); g.stroke(); g.strokeStyle = INK;
+      g.fillStyle = piel; g.lineWidth = 3; g.beginPath(); g.arc(sg * S * .26, -legL - torsoH * .08, S * .045, 0, 7); g.fill(); g.stroke(); });
+    // torso
+    g.lineWidth = 3.2 / t; g.fillStyle = ropa; rr(g, -S * .16, -legL - torsoH, S * .32, torsoH, S * .08); g.fill(); g.stroke();
+    // cabeza
+    var hy = -legL - torsoH - hr * 0.85;
+    if (p.pe === 'largo') { g.fillStyle = pelo; rr(g, -hr * 1.12, hy - hr * .9, hr * 2.24, hr * 2.7, hr * .8); g.fill(); g.stroke(); }
+    if (p.pe === 'mono') { g.fillStyle = pelo; g.beginPath(); g.arc(0, hy - hr * 1.1, hr * .38, 0, 7); g.fill(); g.stroke(); }
+    g.fillStyle = piel; g.beginPath(); g.arc(0, hy, hr, 0, 7); g.fill(); g.stroke();
+    if (p.pe !== 'calvo') { g.fillStyle = pelo; g.beginPath(); g.arc(0, hy, hr * 1.02, Math.PI * 1.02, Math.PI * 1.98); g.quadraticCurveTo(hr * .4, hy - hr * .55, -hr * 1.0, hy - hr * .2); g.closePath(); g.fill(); g.stroke(); }
+    else if (p.pelo === 0xcfcfd6) { g.fillStyle = pelo; [-1, 1].forEach(function (sg) { g.beginPath(); g.arc(sg * hr * .98, hy - hr * .1, hr * .24, 0, 7); g.fill(); g.stroke(); }); }
+    // cara
+    var ey = hy + hr * .05;
+    [-1, 1].forEach(function (sg) { g.fillStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(sg * hr * .38, ey, hr * .26, 0, 7); g.fill(); g.stroke(); g.fillStyle = INK; g.beginPath(); g.arc(sg * hr * .38, ey + hr * .02, hr * .12, 0, 7); g.fill(); });
+    g.lineWidth = 2.4; g.beginPath(); g.arc(0, hy + hr * .32, hr * .28, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+    g.fillStyle = 'rgba(224,120,143,.35)'; [-1, 1].forEach(function (sg) { g.beginPath(); g.arc(sg * hr * .62, hy + hr * .3, hr * .15, 0, 7); g.fill(); });
+    if (p.lentes) { g.lineWidth = 2.6; [-1, 1].forEach(function (sg) { g.beginPath(); g.arc(sg * hr * .38, ey, hr * .34, 0, 7); g.stroke(); }); g.beginPath(); g.moveTo(-hr * .04, ey); g.lineTo(hr * .04, ey); g.stroke(); }
+    if (p.bigote) { g.fillStyle = pelo; g.beginPath(); g.ellipse(0, hy + hr * .25, hr * .32, hr * .1, 0, 0, 7); g.fill(); }
+    g.restore();
+  }
+
+  function analizar() {
+    var F = state.figuras, yo = null, r = { orden: [], lealtad: [], excl: { m: [], f: [], n: [] }, flechas: [] };
+    F.forEach(function (f) { if (!yo && f.rol === 'yo') yo = f; });
+    var GEN = { abuelo: 0, abuela: 0, padre: 1, madre: 1, tio: 1, tia: 1, adulto: 1, yo: 2, hermano: 2, hermana: 2, pareja: 2, hijo: 3, hija: 3, nino: 3 };
+    var dist = function (a, b) { return Math.hypot(a.x - b.x, a.z - b.z); };
+    var ang = function (a, b) { var dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz); if (d < 0.01) return 0; return Math.acos(Math.max(-1, Math.min(1, (dx * Math.sin(a.rot) + dz * Math.cos(a.rot)) / d))) * 180 / Math.PI; };
+    var sin = { excluido: 1, fallecido: 1, aborto: 1 };
+    F.forEach(function (a) { F.forEach(function (b) {
+      if (a === b || GEN[a.rol] == null || GEN[b.rol] == null) return;
+      if (GEN[a.rol] < GEN[b.rol] && a.z < b.z - 1.0) r.orden.push(etiqueta(a) + ' (generación anterior) está más adelante que ' + etiqueta(b) + ': los que llegaron primero van detrás.');
+    }); });
+    F.forEach(function (f) {
+      var rz = [], nm = etiqueta(f);
+      if (f.rol === 'excluido') rz.push('excluido/a o ausente'); if (f.rol === 'fallecido') rz.push('fallecido/a'); if (f.rol === 'aborto') rz.push('no nacido (aborto)');
+      if (f.acostado) rz.push('acostado/a'); if (yo && f !== yo && dist(f, yo) >= 5.5) rz.push('lejos de «Yo»'); if (yo && f !== yo && dist(f, yo) > .2 && ang(f, yo) > 120) rz.push('de espaldas a «Yo»');
+      if (rz.length) { var g = genero(f); r.excl[g === 'm' ? 'm' : g === 'f' ? 'f' : 'n'].push(nm + ': ' + rz.join(', ')); }
+      if ((f.tam || 1) >= 1.3) r.orden.push(nm + ' se ve grande (' + Math.round(f.tam * 100) + '%): puede indicar peso o poder en el sistema.');
+      if ((f.tam || 1) <= 0.75) r.orden.push(nm + ' se ve pequeño/a (' + Math.round(f.tam * 100) + '%): puede indicar que se siente chico/a o menos tenido/a en cuenta.');
+      F.forEach(function (e) {
+        if (e === f || !sin[e.rol]) return; var d = dist(f, e);
+        if (ang(f, e) < 40 && d > .2) { r.lealtad.push(nm + ' mira a ' + etiqueta(e) + ': posible lealtad oculta con quien no tiene lugar.'); r.flechas.push([f.id, e.id]); }
+        else if (d <= 1.8) r.lealtad.push(nm + ' está muy cerca de ' + etiqueta(e) + ': acompaña a quien fue excluido/a.');
+      });
+      F.forEach(function (c) { if (c.rol === 'culpa' && c !== f && dist(f, c) <= 2 && ang(f, c) < 60) r.lealtad.push(nm + ' está junto a la culpa: puede estar cargando algo que no es suyo.'); });
+    });
+    F.forEach(function (a) { if (a.rol === 'padre') F.forEach(function (b) { if (b.rol === 'madre') { var d = dist(a, b);
+      if (d >= 5) r.orden.push('Padre y madre están lejos entre sí: la pareja parental está distanciada.'); if (ang(a, b) > 110 && ang(b, a) > 110) r.orden.push('Padre y madre se dan la espalda.'); } }); });
+    return r;
+  }
+
+  function diagrama() {
+    var ocu = oculto(), F = state.figuras.slice(), A = ocu ? { orden: [], lealtad: [], excl: { m: [], f: [], n: [] }, flechas: [] } : analizar();
+    var FILAS = ocu ? [{ t: 'Representantes', r: null }] : [
+      { t: 'Abuelos y ancestros', r: ['abuelo', 'abuela'] }, { t: 'Padres y su generación', r: ['padre', 'madre', 'tio', 'tia', 'adulto'] },
+      { t: 'Mi generación', r: ['yo', 'hermano', 'hermana', 'pareja'] }, { t: 'Hijos', r: ['hijo', 'hija', 'nino'] },
+      { t: 'Sin lugar visible', r: ['fallecido', 'excluido', 'aborto'] }, { t: 'Cargas y temas', r: ['culpa', 'sintoma', 'otro'] }];
+    FILAS.forEach(function (fl) { fl.f = F.filter(function (f) { return fl.r ? fl.r.indexOf(f.rol) >= 0 : true; }); });
+    FILAS = FILAS.filter(function (fl) { return fl.f.length; });
+    var W = 1500, ROWH = 310, M = 48, top = 170, med = document.createElement('canvas').getContext('2d'); med.font = '400 19px Lora,Georgia,serif';
+    // tarjetas de texto
+    var tarjetas = [];
+    if (!ocu) {
+      var rec = function (l) { l = l.filter(function (x, i) { return l.indexOf(x) === i; }); return l.length > 8 ? l.slice(0, 8).concat(['…y ' + (l.length - 8) + ' observaciones más en la mesa.']) : l; };
+      A.orden = rec(A.orden); A.lealtad = rec(A.lealtad);
+      tarjetas.push({ t: 'Orden y alteraciones', c: '#C2607D', l: A.orden.length ? A.orden : ['No se ven alteraciones claras en el orden de la mesa.'] });
+      tarjetas.push({ t: 'Lealtades familiares', c: '#7a5aa8', l: A.lealtad.length ? A.lealtad : ['No se ven lealtades evidentes hacia personas excluidas.'] });
+    }
+    var cw = (W - 2 * M - 30) / 2, hT = 0;
+    function altoT(c) { var n = 0; c.l.forEach(function (x) { n += envolver(med, '• ' + x, cw - 44).length; }); return 64 + n * 27 + 16; }
+    var altosT = tarjetas.map(altoT); for (var q = 0; q < tarjetas.length; q += 2) hT += Math.max(altosT[q], altosT[q + 1] || 0) + 22;
+    var exc = null; if (!ocu) {
+      var cm = { t: 'Exclusiones masculinas (' + A.excl.m.length + ')', c: '#3b6ea5', l: A.excl.m.length ? A.excl.m : ['Ninguna visible.'] };
+      var cf = { t: 'Exclusiones femeninas (' + A.excl.f.length + ')', c: '#d86a8d', l: A.excl.f.length ? A.excl.f : ['Ninguna visible.'] };
+      exc = [cm, cf]; if (A.excl.n.length) exc.push({ t: 'Sin género definido (' + A.excl.n.length + ')', c: '#7d7a8c', l: A.excl.n });
+      var h2 = 0; exc.forEach(function (c) { c.h = altoT(c); }); for (var k = 0; k < exc.length; k += 2) h2 += Math.max(exc[k].h, exc[k + 1] ? exc[k + 1].h : 0) + 22; hT += h2 + 60;
+    }
+    var H = top + FILAS.length * ROWH + hT + 130;
+    var cv = document.createElement('canvas'); cv.width = W; cv.height = H; var g = cv.getContext('2d');
+    var bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#fff8ec'); bg.addColorStop(1, '#f3ecfb'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    // confeti (gotas de colores)
+    var cols = ['#4aa3a0', '#f0914a', '#3b6ea5', '#6fb585', '#e58aa8', '#F5C343'];
+    for (var i = 0; i < 26; i++) { var px = (i * 197 + 60) % W, py = 190 + (i * 331) % (H - 330); g.fillStyle = cols[i % 6]; g.globalAlpha = .16; g.beginPath(); g.moveTo(px, py - 16); g.quadraticCurveTo(px + 14, py + 4, px, py + 16); g.quadraticCurveTo(px - 14, py + 4, px, py - 16); g.fill(); }
+    g.globalAlpha = 1;
+    // encabezado
+    var hg = g.createLinearGradient(0, 0, W, 0); hg.addColorStop(0, '#211A33'); hg.addColorStop(.6, '#463058'); hg.addColorStop(1, '#C2607D'); g.fillStyle = hg; g.fillRect(0, 0, W, 138);
+    g.fillStyle = '#fff'; g.textBaseline = 'alphabetic'; g.font = '700 38px Poppins,Arial'; g.fillText('Diagrama de orden y lealtades familiares', M, 62);
+    g.font = '400 20px Lora,Georgia,serif'; g.fillStyle = 'rgba(255,255,255,.9)';
+    var sub = [($('m-titulo').value.trim() || 'Mesa sistémica'), $('m-cons').value.trim(), new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' })].filter(Boolean).join('  ·  ');
+    g.fillText(sub, M, 100); g.font = '600 16px Poppins,Arial'; g.fillStyle = '#F5C343'; g.textAlign = 'right'; g.fillText('Aprender a Vivir Contigo · Reconoce tu esencia', W - M, 100); g.textAlign = 'left';
+    // filas
+    var centros = {}, y0 = top;
+    FILAS.forEach(function (fl, ri) {
+      var y = y0 + ri * ROWH;
+      g.fillStyle = 'rgba(255,255,255,.78)'; rr(g, M, y, W - 2 * M, ROWH - 22, 26); g.fill(); g.strokeStyle = '#eadfc9'; g.lineWidth = 2; g.stroke();
+      g.fillStyle = '#211A33'; rr(g, M + 16, y + 14, 250, 34, 17); g.fill(); g.fillStyle = '#F5C343'; g.font = '600 16px Poppins,Arial'; g.fillText(fl.t, M + 32, y + 37);
+      if (ri < FILAS.length - 1) { g.fillStyle = '#C2607D'; g.beginPath(); g.moveTo(W / 2 - 14, y + ROWH - 22); g.lineTo(W / 2 + 14, y + ROWH - 22); g.lineTo(W / 2, y + ROWH - 4); g.closePath(); g.fill(); }
+      var n = fl.f.length, sp = Math.min(210, (W - 2 * M - 120) / n), x0 = W / 2 - sp * (n - 1) / 2;
+      fl.f.forEach(function (f, i) {
+        var cx = x0 + i * sp, base = y + 240; centros[f.id] = { x: cx, y: base - 95 };
+        g.save(); g.fillStyle = 'rgba(33,26,51,.12)'; g.beginPath(); g.ellipse(cx, base + 2, 56 * (f.tam || 1), 10, 0, 0, 7); g.fill(); g.restore();
+        avatar2D(g, cx, base, 116, f);
+        g.textAlign = 'center'; g.fillStyle = INK; g.font = '600 17px Poppins,Arial'; g.fillText(etiqueta(f), cx, base + 26, sp - 8);
+        var tags = []; if (f.acostado) tags.push('acostado/a'); if ((f.tam || 1) >= 1.3) tags.push('grande'); if ((f.tam || 1) <= .75) tags.push('pequeño/a');
+        var o = (ocu ? null : f); if (o && A.flechas.some(function (a) { return a[0] === f.id; })) tags.push('lealtad');
+        if (tags.length) { g.font = '500 13px Poppins,Arial'; g.fillStyle = '#C2607D'; g.fillText(tags.join(' · '), cx, base + 44, sp - 8); }
+        g.textAlign = 'left';
+      });
+    });
+    // flechas de lealtad
+    g.setLineDash([9, 7]); g.strokeStyle = '#C2607D'; g.lineWidth = 3;
+    A.flechas.forEach(function (fl) { var a = centros[fl[0]], b = centros[fl[1]]; if (!a || !b) return;
+      g.beginPath(); g.moveTo(a.x, a.y); g.quadraticCurveTo((a.x + b.x) / 2 + 60, (a.y + b.y) / 2 - 40, b.x, b.y); g.stroke();
+      var ang0 = Math.atan2(b.y - a.y, b.x - a.x); g.setLineDash([]); g.fillStyle = '#C2607D'; g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(b.x - 14 * Math.cos(ang0 - .4), b.y - 14 * Math.sin(ang0 - .4)); g.lineTo(b.x - 14 * Math.cos(ang0 + .4), b.y - 14 * Math.sin(ang0 + .4)); g.fill(); g.setLineDash([9, 7]); });
+    g.setLineDash([]);
+    // tarjetas
+    function tarjeta(c, x, y, w) {
+      g.fillStyle = '#fff'; rr(g, x, y, w, c.h || altoT(c), 22); g.fill(); g.strokeStyle = c.c; g.lineWidth = 3; g.stroke();
+      g.fillStyle = c.c; rr(g, x, y, w, 46, 22); g.fill(); g.fillRect(x, y + 24, w, 22);
+      g.fillStyle = '#fff'; g.font = '700 19px Poppins,Arial'; g.fillText(c.t, x + 20, y + 31);
+      g.fillStyle = INK; g.font = '400 19px Lora,Georgia,serif'; var yy = y + 78;
+      c.l.forEach(function (t) { envolver(g, '• ' + t, w - 44).forEach(function (ln) { g.fillText(ln, x + 22, yy); yy += 27; }); });
+    }
+    var yy = top + FILAS.length * ROWH + 10;
+    function bloque(arr, hs) { for (var k = 0; k < arr.length; k += 2) { var h0 = Math.max(hs[k], hs[k + 1] || 0); arr[k].h = h0; tarjeta(arr[k], M, yy, cw); if (arr[k + 1]) { arr[k + 1].h = h0; tarjeta(arr[k + 1], M + cw + 30, yy, cw); } yy += h0 + 22; } }
+    if (!ocu) { bloque(tarjetas, altosT); yy += 8;
+      g.fillStyle = INK; g.font = '700 22px Poppins,Arial'; g.fillText('Exclusiones según el género', M, yy + 22); yy += 40;
+      bloque(exc, exc.map(function (c) { return c.h; }));
+      var nm = A.excl.m.length, nf = A.excl.f.length; g.font = 'italic 400 19px Lora,Georgia,serif'; g.fillStyle = '#6b6478';
+      g.fillText(nm === nf ? 'Hay un balance entre exclusiones masculinas y femeninas.' : (nm > nf ? 'Predominan las exclusiones masculinas.' : 'Predominan las exclusiones femeninas.'), M, yy + 18); yy += 34;
+    } else { g.fillStyle = '#6b6478'; g.font = 'italic 400 19px Lora,Georgia,serif'; g.fillText('Los roles están ocultos: el diagrama de órdenes y lealtades se completa cuando tu terapeuta los revele.', M, yy + 20); yy += 40; }
+    g.fillStyle = '#6b6478'; g.font = '400 14px Lora,Georgia,serif';
+    g.fillText('Ejercicio complementario y de reflexión: no es un diagnóstico clínico ni reemplaza un acompañamiento terapéutico. El tamaño de cada personaje muestra cómo lo percibió la persona.', M, H - 34, W - 2 * M);
+    var a = document.createElement('a'); a.download = ($('m-titulo').value.trim() || 'mesa-sistemica').replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]+/g, '').replace(/\s+/g, '-') + '-diagrama.png';
+    a.href = cv.toDataURL('image/png'); document.body.appendChild(a); a.click(); a.remove();
   }
 
   // ---------- guardar ----------
@@ -482,9 +862,9 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
   function guardar() {
     var titulo = $('m-titulo').value.trim(); if (!titulo) { mensaje('Escribe un título para tu mesa.', true); $('m-titulo').focus(); return; }
     var b = $('m-guardar'); b.disabled = true;
-    api('guardar', { cuerpo: { id: state.id, titulo: titulo, tema: $('m-tema').value, miniatura: miniatura(),
-      datos: { figuras: state.figuras.map(function (f) { return { id: f.id, rol: f.rol, nombre: f.nombre, x: f.x, z: f.z, rot: f.rot }; }),
-               consultante: $('m-cons').value.trim(), notas: $('m-notas').value.trim() } } })
+    api('guardar', { cuerpo: { id: state.id, titulo: titulo, tema: $('m-tema').value, miniatura: miniatura(), consultante_email: CFG.esTerapeuta ? $('m-email').value.trim() : '',
+      datos: { figuras: state.figuras.map(function (f) { return { id: f.id, rol: f.rol, nombre: f.nombre, x: f.x, z: f.z, rot: f.rot, tam: f.tam, acostado: !!f.acostado, aspecto: aspectoDe(f) }; }),
+               ciego: state.ciego, revelado: state.revelado, consultante: $('m-cons').value.trim(), notas: $('m-notas').value.trim(), meet: $('m-meet').value.trim() } } })
       .then(function (j) { state.id = j.id; state.sucio = false; history.replaceState(null, '', '/mesa-sistemica.php?id=' + j.id); $('m-borrar').hidden = false; mensaje('Mesa guardada.'); })
       .catch(function (e) { mensaje(e.message, true); }).then(function () { b.disabled = false; });
   }
@@ -494,7 +874,8 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
   function arrancar() {
     iniciarEscena();
     var sT = $('m-tema'); Object.keys(TEMAS).forEach(function (k) { sT.appendChild(new Option(TEMAS[k], k)); });
-    $('m-fila-cons').hidden = !CFG.esTerapeuta;
+    $('m-fila-cons').hidden = !CFG.esTerapeuta; $('m-fila-meet').hidden = !CFG.esTerapeuta; $('m-fila-ter').hidden = !CFG.esTerapeuta;
+    construirGaleria();
     var roles = $('m-roles');
     Object.keys(ROLES).forEach(function (k) {
       var b = el('button', 'm-rol'); b.type = 'button'; var i = el('i'); i.style.background = '#' + ('000000' + ROLES[k].color.toString(16)).slice(-6);
@@ -509,12 +890,30 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
       setRot(f, Math.atan2(o.x - f.x, o.z - f.z)); this.value = '';
     });
     $('m-quitar').addEventListener('click', function () { if (state.sel != null) quitar(state.sel); });
-    $('v-arriba').addEventListener('click', function () { objetivoCam = new THREE.Vector3(0, 17, 0.01); });
-    $('v-frente').addEventListener('click', function () { objetivoCam = new THREE.Vector3(0, 5.5, 12.5); });
-    $('v-miradas').addEventListener('change', function () { state.miradas = this.checked; Object.keys(objs).forEach(function (k) { var f = porId(+k); objs[k].mirada.visible = this.checked && !ROLES[f.rol].cubo; }, this); });
-    $('v-nombres').addEventListener('change', function () { state.nombres = this.checked; Object.keys(objs).forEach(function (k) { objs[k].sprite.visible = this.checked; }, this); });
+    $('v-arriba').addEventListener('click', function () { objetivoCam = new THREE.Vector3(0, 21, 0.01); });
+    $('v-frente').addEventListener('click', function () { objetivoCam = new THREE.Vector3(0, 6.5, 15); });
+    $('v-miradas').addEventListener('change', function () { state.miradas = this.checked; state.figuras.forEach(aplicarForma); });
+    $('v-nombres').addEventListener('change', function () { state.nombres = this.checked; state.figuras.forEach(aplicarForma); });
+    $('v-galeria').addEventListener('change', function () { $('m-gal').hidden = !this.checked; });
+    $('v-simples').addEventListener('change', function () { state.simples = this.checked; reconstruirTodo(); });
+    $('g-tam').addEventListener('input', function () { var f = porId(state.sel); if (!f) return; f.tam = this.value / 100; aplicarForma(f); textoTam(f); marcar(); });
+    $('g-acostado').addEventListener('change', function () { var f = porId(state.sel); if (!f) return; f.acostado = this.checked; aplicarForma(f); marcar(); frases(); });
+    $('m-email').addEventListener('input', marcar);
+    function modoCiego() {
+      $('m-fila-rev').hidden = !state.ciego; $('m-ciego-aviso').hidden = !oculto(); $('m-b-roles').hidden = oculto();
+      refrescarEtiquetas(); reconstruirTodo(); panelSel(); frases();
+    }
+    $('m-ciego').addEventListener('change', function () {
+      state.ciego = this.checked; if (!this.checked) { state.revelado = false; $('m-revelado').checked = false; }
+      else { state.figuras.forEach(function (f) { f.aspecto = 'neutro'; }); mensaje('Las figuras quedaron neutras para que el consultante elija cada personaje.'); }
+      marcar(); modoCiego();
+    });
+    $('m-revelado').addEventListener('change', function () { state.revelado = this.checked; marcar(); modoCiego(); });
+    $('m-diagrama').addEventListener('click', diagrama);
     $('m-guardar').addEventListener('click', guardar);
-    ['m-titulo', 'm-tema', 'm-cons', 'm-notas'].forEach(function (i) { $(i).addEventListener('input', marcar); });
+    ['m-titulo', 'm-tema', 'm-cons', 'm-notas', 'm-meet'].forEach(function (i) { $(i).addEventListener('input', marcar); });
+    function actualizaMeet() { var v = $('m-meet').value.trim(), ok = /^https:\/\/meet\.google\.com\//i.test(v), b = $('m-meet-unir'); b.hidden = !ok; if (ok) b.href = v; }
+    $('m-meet').addEventListener('input', actualizaMeet); actualizaMeet();
     $('m-imagen').addEventListener('click', function () {
       renderer.render(scene, camera); var a = document.createElement('a');
       a.download = ($('m-titulo').value.trim() || 'mesa-sistemica').replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]+/g, '').replace(/\s+/g, '-') + '.png';
@@ -528,14 +927,19 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
 
     if (state.id) {
       api('cargar', {}, '&id=' + state.id).then(function (j) {
-        $('m-titulo').value = j.titulo; $('m-tema').value = j.tema; $('m-cons').value = (j.datos && j.datos.consultante) || ''; $('m-notas').value = (j.datos && j.datos.notas) || '';
+        $('m-titulo').value = j.titulo; $('m-tema').value = j.tema; $('m-cons').value = (j.datos && j.datos.consultante) || ''; $('m-notas').value = (j.datos && j.datos.notas) || ''; $('m-meet').value = (j.datos && j.datos.meet) || ''; actualizaMeet();
+        state.ciego = !!j.datos.ciego; state.revelado = !!j.datos.revelado; $('m-ciego').checked = state.ciego; $('m-revelado').checked = state.revelado;
+        $('m-fila-rev').hidden = !state.ciego; $('m-ciego-aviso').hidden = !oculto(); $('m-b-roles').hidden = oculto();
         (j.datos.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); });
+        refrescarEtiquetas();
+        if (CFG.esTerapeuta && !j.mio) $('m-email').value = j.dueno_email || '';
         $('m-borrar').hidden = false;
         if (CFG.esTerapeuta && j.dueno) $('m-dueno').textContent = 'Mesa de ' + j.dueno + '.';
         state.sucio = false;
       }).catch(function (e) { mensaje(e.message, true); });
     } else {
-      agregar('yo', { id: 1, rol: 'yo', nombre: '', x: 0, z: 3, rot: Math.PI });
+      $('m-fila-rev').hidden = true;
+      agregar('yo', { id: 1, rol: 'yo', nombre: '', x: 0, z: 3, rot: Math.PI, tam: 1, acostado: false, aspecto: 'neutro' });
       state.sig = 2; $('m-titulo').value = ''; state.sucio = false;
     }
     panelSel(); frases(); setTimeout(ocultarAyuda, 14000);

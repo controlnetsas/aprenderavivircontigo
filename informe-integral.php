@@ -45,8 +45,8 @@ foreach ($mesas as $m) if (empty($_GET['mesa']) || (int)$_GET['mesa'] === (int)$
 $figs = $mesa ? (json_decode((string)$mesa['datos'], true) ?: []) : [];
 $notasMesa = (string)($figs['notas'] ?? ''); $figs = $figs['figuras'] ?? [];
 
-$ET = ['yo'=>'Yo','padre'=>'Padre','madre'=>'Madre','hermano'=>'Hermano/a','pareja'=>'Pareja','hijo'=>'Hijo/a','abuelo'=>'Abuelo','abuela'=>'Abuela','tio'=>'Tío/a','fallecido'=>'Fallecido/a','excluido'=>'Excluido/ausente','sintoma'=>'Tema o síntoma','otro'=>'Otro'];
-$COL = ['yo'=>'#F5C343','padre'=>'#3b6ea5','madre'=>'#d86a8d','hermano'=>'#5aa469','pareja'=>'#9a6fc4','hijo'=>'#6fd0a0','abuelo'=>'#5d7c99','abuela'=>'#c98aa0','tio'=>'#8d8f5a','fallecido'=>'#8a8a96','excluido'=>'#b0765a','sintoma'=>'#c0392b','otro'=>'#777'];
+$ET = ['yo'=>'Yo','padre'=>'Padre','madre'=>'Madre','hermano'=>'Hermano/a','pareja'=>'Pareja','hijo'=>'Hijo/a','abuelo'=>'Abuelo','abuela'=>'Abuela','tio'=>'Tío/a','fallecido'=>'Fallecido/a','excluido'=>'Excluido/ausente','sintoma'=>'Tema o síntoma','otro'=>'Otro','hermana'=>'Hermana','hija'=>'Hija','tia'=>'Tía','adulto'=>'Adulto','nino'=>'Niño/a','aborto'=>'Aborto / no nacido','culpa'=>'Culpa'];
+$COL = ['yo'=>'#F5C343','padre'=>'#3b6ea5','madre'=>'#d86a8d','hermano'=>'#5aa469','pareja'=>'#9a6fc4','hijo'=>'#6fd0a0','abuelo'=>'#5d7c99','abuela'=>'#c98aa0','tio'=>'#8d8f5a','fallecido'=>'#8a8a96','excluido'=>'#b0765a','sintoma'=>'#c0392b','otro'=>'#777','hermana'=>'#4f9a9a','hija'=>'#6fb585','tia'=>'#cfa36a','adulto'=>'#7d7a8c','nino'=>'#f0914a','aborto'=>'#cbb8e8','culpa'=>'#3a3640'];
 $tm = function($f) use ($ET) { $n = trim((string)($f['nombre'] ?? '')); $r = $ET[$f['rol'] ?? 'otro'] ?? 'Otro'; return $n !== '' ? $n . ' (' . $r . ')' : $r; };
 $dist = fn($a, $b) => hypot($a['x'] - $b['x'], $a['z'] - $b['z']);
 // ángulo entre hacia dónde mira $a y la dirección hacia $b (0 = lo mira de frente, 180° = le da la espalda)
@@ -75,7 +75,7 @@ foreach ($por('padre') as $pa) foreach ($por('madre') as $ma) {
   if ($a1 > 110 && $a2 > 110) { $obs[] = 'Padre y madre se dan la espalda.'; $claves[] = 'padres_espalda'; }
   elseif ($a1 < 40 && $a2 < 40) $obs[] = 'Padre y madre se miran de frente.';
 }
-foreach (['excluido' => 'una figura excluida o ausente', 'fallecido' => 'una figura fallecida', 'sintoma' => 'la figura del tema o síntoma'] as $rol => $txt) {
+foreach (['excluido' => 'una figura excluida o ausente', 'fallecido' => 'una figura fallecida', 'aborto' => 'una figura de aborto o no nacido', 'culpa' => 'la figura de la culpa', 'sintoma' => 'la figura del tema o síntoma'] as $rol => $txt) {
   foreach ($por($rol) as $f) { $obs[] = 'En la mesa aparece ' . $txt . ': ' . $tm($f) . ($yo ? ' (a distancia ' . round($dist($yo, $f), 1) . ' de «Yo»)' : '') . '.'; $claves[] = 'presente:' . $rol; }
 }
 if ($figs && !$yo) $obs[] = 'La mesa no incluye la figura «Yo».';
