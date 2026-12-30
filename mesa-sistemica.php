@@ -32,6 +32,20 @@ try {
   ) CHARACTER SET utf8mb4");
 } catch (Throwable $e) { error_log('constelaciones: ' . $e->getMessage()); }
 
+// Figuras que el consultante elige y el terapeuta agrega a la mesa
+try {
+  $pdo->exec("CREATE TABLE IF NOT EXISTS mesa_solicitudes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    mesa_id INT NOT NULL,
+    aspecto VARCHAR(20) NOT NULL,
+    nota VARCHAR(160) NOT NULL DEFAULT '',
+    estado VARCHAR(12) NOT NULL DEFAULT 'pendiente',
+    creada_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    atendida_en DATETIME NULL,
+    INDEX (mesa_id)
+  ) CHARACTER SET utf8mb4");
+} catch (Throwable $e) { error_log('mesa_solicitudes: ' . $e->getMessage()); }
+
 function mesaTemas() {
   return ['familia' => 'Familia de origen', 'pareja' => 'Pareja', 'hijos' => 'Hijos', 'trabajo' => 'Trabajo y vocación',
           'salud' => 'Salud o síntoma', 'dinero' => 'Dinero y abundancia', 'otro' => 'Otro tema'];
@@ -54,7 +68,12 @@ if (isset($_GET['api'])) {
     $sql = "SELECT c.id, c.titulo, c.tema, c.miniatura, c.actualizado_en, c.usuario_id, u.nombre AS dueno FROM constelaciones c LEFT JOIN usuarios u ON u.id = c.usuario_id"
          . ($esTerapeuta ? '' : ' WHERE c.usuario_id = ?') . " ORDER BY c.actualizado_en DESC LIMIT 100";
     $q = $pdo->prepare($sql); $q->execute($esTerapeuta ? [] : [$usuario['id']]);
-    mesaJson(['mesas' => $q->fetchAll(PDO::FETCH_ASSOC)]);
+    $mesas = $q->fetchAll(PDO::FETCH_ASSOC);
+    try {
+      $pen = []; foreach ($pdo->query("SELECT mesa_id, COUNT(*) n FROM mesa_solicitudes WHERE estado = 'pendiente' GROUP BY mesa_id")->fetchAll(PDO::FETCH_ASSOC) as $x) $pen[(int)$x['mesa_id']] = (int)$x['n'];
+      foreach ($mesas as $i => $m) $mesas[$i]['pendientes'] = $esTerapeuta ? ($pen[(int)$m['id']] ?? 0) : 0;
+    } catch (Throwable $e) {}
+    mesaJson(['mesas' => $mesas]);
   }
   if ($api === 'cargar') {
     $q = $pdo->prepare("SELECT c.*, u.nombre AS dueno, u.email AS dueno_email FROM constelaciones c LEFT JOIN usuarios u ON u.id = c.usuario_id WHERE c.id = ?");
@@ -65,7 +84,13 @@ if (isset($_GET['api'])) {
     if ($esTerapeuta) { try { $qf = $pdo->prepare("SELECT nombre, edad, sexo, tema_consulta FROM fichas_mesa WHERE usuario_id = ? ORDER BY id DESC LIMIT 1"); $qf->execute([$f['usuario_id']]); $ficha = $qf->fetch(PDO::FETCH_ASSOC) ?: null; } catch (Throwable $e) {} }
     if (!$esTerapeuta) { $dd = mesaOcultarRoles($dd); if (is_array($dd)) unset($dd['notas_ter']); }
     mesaJson(['id' => (int)$f['id'], 'titulo' => $f['titulo'], 'tema' => $f['tema'], 'dueno' => $f['dueno'], 'mio' => (int)$f['usuario_id'] === (int)$usuario['id'],
-              'dueno_email' => $esTerapeuta ? $f['dueno_email'] : null, 'ficha' => $ficha, 'datos' => $dd]);
+              'version' => md5($f['datos'] . $f['actualizado_en'] . $f['titulo']), 'dueno_email' => $esTerapeuta ? $f['dueno_email'] : null, 'ficha' => $ficha, 'datos' => $dd]);
+  }
+  if ($api === 'avisos') {
+    $q = $pdo->prepare("SELECT id, usuario_id FROM constelaciones WHERE id = ?"); $q->execute([(int)($_GET['id'] ?? 0)]); $m = $q->fetch(PDO::FETCH_ASSOC);
+    if (!mesaPuede($m, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
+    $q = $pdo->prepare("SELECT id, aspecto, nota, estado, creada_en FROM mesa_solicitudes WHERE mesa_id = ? ORDER BY id DESC LIMIT 20"); $q->execute([$m['id']]);
+    mesaJson(['avisos' => $q->fetchAll(PDO::FETCH_ASSOC)]);
   }
   if ($_SERVER['REQUEST_METHOD'] !== 'POST') mesaJson(['error' => 'Método no permitido'], 405);
   $enviado = $_SERVER['HTTP_X_CSRF'] ?? '';
@@ -73,6 +98,21 @@ if (isset($_GET['api'])) {
   $in = json_decode((string)file_get_contents('php://input', false, null, 0, 400000), true);
   if (!is_array($in)) mesaJson(['error' => 'Datos no válidos'], 400);
 
+  if ($api === 'pedir') {
+    $q = $pdo->prepare("SELECT id, usuario_id FROM constelaciones WHERE id = ?"); $q->execute([(int)($in['id'] ?? 0)]); $m = $q->fetch(PDO::FETCH_ASSOC);
+    if (!mesaPuede($m, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
+    $asp = (string)($in['aspecto'] ?? ''); if (!in_array($asp, mesaAspectos(), true)) mesaJson(['error' => 'Personaje no válido'], 400);
+    $n = $pdo->prepare("SELECT COUNT(*) FROM mesa_solicitudes WHERE mesa_id = ? AND estado = 'pendiente'"); $n->execute([$m['id']]);
+    if ((int)$n->fetchColumn() >= 15) mesaJson(['error' => 'Ya tienes varias figuras esperando. Tu terapeuta las agregará pronto.'], 400);
+    $pdo->prepare("INSERT INTO mesa_solicitudes (mesa_id, aspecto, nota) VALUES (?,?,?)")->execute([$m['id'], $asp, mb_substr(trim((string)($in['nota'] ?? '')), 0, 160)]);
+    mesaJson(['ok' => true]);
+  }
+  if ($api === 'atender') {
+    if (!$esTerapeuta) mesaJson(['error' => 'Solo el terapeuta'], 403);
+    $est = ($in['estado'] ?? '') === 'descartada' ? 'descartada' : 'agregada';
+    $pdo->prepare("UPDATE mesa_solicitudes SET estado = ?, atendida_en = NOW() WHERE id = ? AND mesa_id = ?")->execute([$est, (int)($in['sid'] ?? 0), (int)($in['id'] ?? 0)]);
+    mesaJson(['ok' => true]);
+  }
   if ($api === 'borrar') {
     $q = $pdo->prepare("SELECT id, usuario_id FROM constelaciones WHERE id = ?"); $q->execute([(int)($in['id'] ?? 0)]); $f = $q->fetch(PDO::FETCH_ASSOC);
     if (!mesaPuede($f, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
@@ -124,7 +164,7 @@ if (isset($_GET['api'])) {
     if ($mini !== '' && (strpos($mini, 'data:image/jpeg;base64,') !== 0 || strlen($mini) > 80000)) $mini = '';
     if ($id) {
       $dueno = $duenoNuevo ?: (int)$previo['usuario_id'];
-      $pdo->prepare("UPDATE constelaciones SET usuario_id = ?, titulo = ?, tema = ?, datos = ?, miniatura = ?, actualizado_en = NOW() WHERE id = ?")->execute([$dueno, $titulo, $tema, $datos, $mini ?: null, $id]);
+      $pdo->prepare("UPDATE constelaciones SET usuario_id = ?, titulo = ?, tema = ?, datos = ?, miniatura = COALESCE(?, miniatura), actualizado_en = NOW() WHERE id = ?")->execute([$dueno, $titulo, $tema, $datos, $mini ?: null, $id]);
     } else {
       $dueno = $duenoNuevo ?: (int)$usuario['id'];
       $n = $pdo->prepare("SELECT COUNT(*) FROM constelaciones WHERE usuario_id = ?"); $n->execute([$dueno]);
@@ -132,7 +172,8 @@ if (isset($_GET['api'])) {
       $pdo->prepare("INSERT INTO constelaciones (usuario_id, titulo, tema, datos, miniatura) VALUES (?,?,?,?,?)")->execute([$dueno, $titulo, $tema, $datos, $mini ?: null]);
       $id = (int)$pdo->lastInsertId();
     }
-    mesaJson(['ok' => true, 'id' => $id]);
+    $qv = $pdo->prepare("SELECT datos, actualizado_en, titulo FROM constelaciones WHERE id = ?"); $qv->execute([$id]); $rv = $qv->fetch(PDO::FETCH_ASSOC);
+    mesaJson(['ok' => true, 'id' => $id, 'version' => $rv ? md5($rv['datos'] . $rv['actualizado_en'] . $rv['titulo']) : '']);
   }
   mesaJson(['error' => 'Acción no válida'], 400);
 }
@@ -220,6 +261,17 @@ body:not(.vista-ter) .solo-ter{display:none!important}body.vista-ter .solo-con{d
 }
 
 body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
+#m-avisos{background:#fff3cf;border:2px solid #F5C343;border-radius:16px;animation:avpulso 2.2s ease-in-out infinite}
+@keyframes avpulso{0%,100%{box-shadow:0 0 0 0 rgba(245,195,67,.55)}50%{box-shadow:0 0 0 9px rgba(245,195,67,0)}}
+.av-it{display:flex;gap:10px;align-items:center;background:#fff;border-radius:12px;padding:8px;margin-top:8px}
+.av-it img{width:52px;height:64px;object-fit:cover;object-position:top;border-radius:8px;background:#f6efe1}
+.av-it .tx{flex:1;font-size:13.5px;line-height:1.35}.av-it .tx b{display:block;font-family:Poppins,Arial,sans-serif}
+.av-it select{width:100%;margin-top:4px;padding:5px;border-radius:8px;border:1px solid var(--borde);font:inherit;font-size:13px}
+.av-bt{display:flex;gap:6px;margin-top:6px}.av-bt button{flex:1;border-radius:999px;border:0;padding:7px 10px;font:600 12.5px Poppins,Arial,sans-serif;cursor:pointer}
+.av-ok{background:#211A33;color:#F5C343}.av-no{background:#eee;color:#555}
+#m-aviso-flot{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;background:#211A33;color:#F5C343;border:2px solid #F5C343;border-radius:999px;padding:9px 18px;font:600 14px Poppins,Arial,sans-serif;cursor:pointer;box-shadow:0 8px 26px rgba(0,0,0,.3);animation:avpulso 1.6s infinite}
+.el-it{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;padding:5px 0;border-bottom:1px solid var(--borde)}.el-it i{font-style:normal;color:var(--mut)}
+.m-card .pen{background:#F5C343;color:#211A33;border-radius:999px;padding:3px 10px;font:700 12px Poppins,Arial,sans-serif;display:inline-block;margin-top:6px}
 </style>
 </head><body class="mesa-<?= $modo ?> <?= $esTerapeuta ? 'vista-ter' : 'vista-con' ?>">
 <header class="m-top"><a class="m-marca" href="<?= $esTerapeuta ? '/portal-terapeuta.php' : '/membresia.php' ?>"><img src="/assets/img/logo.png" alt=""><span>Aprender a Vivir Contigo<small>Mesa sistémica 3D</small></span></a>
@@ -241,10 +293,11 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
 </main>
 <?php else: ?>
 <main class="m-editor">
-  <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
-    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><button type="button" id="v-acercar">Acercar a las figuras</button><label class="solo-ter"><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label class="solo-ter"><input type="checkbox" id="v-nombres" checked> Nombres</label><label class="solo-ter"><input type="checkbox" id="v-galeria" checked> Personajes</label><label class="solo-ter"><input type="checkbox" id="v-simples"> Figuras simples</label></div>
+  <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><button type="button" id="m-aviso-flot" class="solo-ter" hidden></button><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
+    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label class="solo-vivo"><input type="checkbox" id="v-vivo" checked> En vivo <small id="m-vivo-txt" class="m-mut">Cambios compartidos al instante</small></label><button type="button" id="v-acercar">Acercar a las figuras</button><label class="solo-ter"><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label class="solo-ter"><input type="checkbox" id="v-nombres" checked> Nombres</label><label class="solo-ter"><input type="checkbox" id="v-galeria" checked> Personajes</label><label class="solo-ter"><input type="checkbox" id="v-simples"> Figuras simples</label></div>
     <div class="m-leyenda" style="padding:0 14px 8px;background:#fff"><span><i style="background:#F5C343"></i>Adelante</span><span><i style="background:#5b7fb5"></i>Atrás</span><span><i style="background:#C2607D"></i>Derecha</span><span><i style="background:#5aa469"></i>Izquierda</span></div></section>
   <aside class="m-panel">
+    <div class="m-bloque solo-ter" id="m-avisos" hidden><h2>🔔 El consultante eligió figuras</h2><p class="m-mut">Agrégalas a la mesa con el rol que corresponda.</p><div id="m-avisos-lista"></div></div>
     <div class="m-bloque"><label for="m-titulo">Título de la mesa</label><input id="m-titulo" autocomplete="off" maxlength="150" placeholder="Ej.: Mi familia de origen">
       <label for="m-tema">Tema</label><select id="m-tema"></select>
       <div id="m-fila-cons" class="solo-ter"><label for="m-cons">Consultante</label><input id="m-cons" autocomplete="off" maxlength="80" placeholder="Nombre de la persona"></div>
@@ -272,9 +325,10 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
         <a class="m-btn" href="https://meet.google.com/new" target="_blank" rel="noopener" id="m-meet-nueva">Crear reunión en Meet</a>
         <label for="m-meet">Enlace de la reunión</label><input id="m-meet" autocomplete="off" maxlength="200" placeholder="https://meet.google.com/abc-defg-hij"></div>
       <a class="m-btn m-btn-pri" id="m-meet-unir" href="#" target="_blank" rel="noopener" hidden>Unirme a la videollamada</a>
-      <p class="m-mut">En Meet, usa «Presentar ahora» y elige esta pestaña para que la otra persona vea la mesa mientras la mueves.</p></div>
+      <p class="m-mut">Usa Meet para la voz y el video, y mantén esta mesa abierta en tu dispositivo: los cambios se ven al instante en ambas pantallas.</p></div>
     <div class="m-bloque solo-ter"><label for="m-notas-ter">Notas privadas del terapeuta</label><textarea id="m-notas-ter" rows="4" maxlength="4000" placeholder="Solo tú las ves. El consultante no tiene acceso a este espacio."></textarea></div>
-    <div class="m-bloque solo-con m-guia"><b>Cómo usar tu mesa</b><ol><li>Toca a quien quieras colocar y elige su personaje a la izquierda.</li><li>Arrástralo al lugar donde lo sientes; gíralo hacia donde mira.</li><li>Cambia su tamaño según cómo lo percibes: grande o pequeño.</li><li>Guarda tu mesa: tu terapeuta podrá verla.</li></ol></div>
+    <div class="m-bloque solo-con m-guia"><b>Cómo usar tu mesa</b><ol><li>Elige a la izquierda el personaje que te representa a ti o a quien tu terapeuta te indique.</li><li>Tu terapeuta recibe un aviso y lo agrega a la mesa.</li><li>Luego arrástralo al lugar donde lo sientes, gíralo hacia donde mira y cambia su tamaño según cómo lo percibes.</li><li>Guarda tu mesa: tu terapeuta podrá verla.</li></ol></div>
+    <div class="m-bloque solo-con" id="m-elec"><h2>Mis figuras elegidas</h2><label for="m-nota-pedido">Nota para tu terapeuta (opcional)</label><input id="m-nota-pedido" autocomplete="off" maxlength="160" placeholder="Ej.: este personaje me recuerda a…"><div id="m-elec-lista"></div></div>
     <div class="m-bloque"><label for="m-notas">Notas de la mesa</label><textarea id="m-notas" rows="3" maxlength="2000" placeholder="Lo que sentiste o notaste al ver la mesa"></textarea></div>
     <div class="m-acciones"><button type="button" class="m-btn" id="m-guardar">Guardar mesa</button><button type="button" class="m-btn m-sec" id="m-imagen">Descargar imagen</button><button type="button" class="m-btn m-sec solo-ter" id="m-diagrama">Descargar diagrama</button><button type="button" class="m-btn m-sec" id="m-borrar" hidden>Borrar mesa</button></div>
     <p id="m-msg" class="m-msg" role="status"></p>
@@ -314,6 +368,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
         var inn = el('div', 'in'); inn.appendChild(el('b', '', m.titulo));
         inn.appendChild(el('span', '', (TEMAS[m.tema] || 'Otro tema') + ' · ' + fechaCorta(m.actualizado_en)));
         if (CFG.esTerapeuta && m.dueno) inn.appendChild(el('span', '', 'De: ' + m.dueno));
+        if (m.pendientes) inn.appendChild(el('span', 'pen', '🔔 ' + m.pendientes + (m.pendientes === 1 ? ' figura por agregar' : ' figuras por agregar')));
         a.appendChild(th); a.appendChild(inn); grid.appendChild(a);
       });
     }).catch(function (e) { grid.textContent = ''; grid.appendChild(el('p', 'm-mut', e.message)); });
@@ -389,7 +444,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     _: ['Aquí estoy. Esto es lo que siento: …', 'Miro a quién tengo delante y le digo lo que no he dicho.']
   };
 
-  var state = { id: CFG.id || 0, figuras: [], sel: null, sig: 1, sucio: false, miradas: true, nombres: true, simples: false, ciego: false, revelado: false, previa: false };
+  var state = { id: CFG.id || 0, figuras: [], sel: null, sig: 1, sucio: false, miradas: true, nombres: true, simples: false, ciego: false, revelado: false, previa: false, version: '', vivo: true };
   var objs = {}; // id -> {grupo, sprite, anillo, mirada}
   var $ = function (id) { return document.getElementById(id); };
 
@@ -793,6 +848,54 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   }
 
   // ---------- galería de personajes (miniaturas 3D) ----------
+  // ---------- figuras que elige el consultante y avisos al terapeuta ----------
+  var avisosPrev = -1, avisosT = null;
+  function miniDe(asp) { var b = document.querySelector('#m-gal button[data-asp="' + asp + '"] img'); return b ? b.src : ''; }
+  function pedirFigura(a) {
+    if (!state.id) { mensaje('Guarda tu mesa una vez para poder elegir figuras.', true); return; }
+    api('pedir', { cuerpo: { id: state.id, aspecto: a, nota: $('m-nota-pedido').value } }).then(function () {
+      $('m-nota-pedido').value = ''; mensaje('Elegiste «' + PERS[a].et + '». Tu terapeuta la agregará a la mesa.'); leerAvisos();
+    }).catch(function (e) { mensaje(e.message, true); });
+  }
+  function sonido() {
+    try { var C = window.AudioContext || window.webkitAudioContext, c = new C(), t = c.currentTime;
+      [880, 1320].forEach(function (fr, i) { var o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.value = fr; o.connect(g); g.connect(c.destination);
+        g.gain.setValueAtTime(0.0001, t + i * 0.18); g.gain.exponentialRampToValueAtTime(0.18, t + i * 0.18 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.18 + 0.4); o.start(t + i * 0.18); o.stop(t + i * 0.18 + 0.45); });
+    } catch (e) {}
+  }
+  function rolSugerido(a) { return { hombre: 'padre', mujer: 'madre', abuelo: 'abuelo', abuela: 'abuela', joven_m: 'hermano', joven_f: 'hermana', nino: 'hijo', nina: 'hija', bebe: 'aborto', neutro: 'otro' }[a] || 'otro'; }
+  function pintarAvisos(lista) {
+    var pend = lista.filter(function (x) { return x.estado === 'pendiente'; });
+    if (CFG.esTerapeuta && !state.previa) {
+      var caja = $('m-avisos'), cont = $('m-avisos-lista'), fl = $('m-aviso-flot'); cont.textContent = ''; caja.hidden = !pend.length;
+      pend.slice().reverse().forEach(function (x) {
+        var it = el('div', 'av-it'), im = el('img'); im.src = miniDe(x.aspecto); im.alt = '';
+        var tx = el('div', 'tx'); tx.appendChild(el('b', '', 'Eligió: ' + ((PERS[x.aspecto] || {}).et || x.aspecto)));
+        if (x.nota) tx.appendChild(el('span', 'm-mut', '“' + x.nota + '”'));
+        var sel = el('select'); sel.setAttribute('aria-label', 'Rol de la figura');
+        Object.keys(ROLES).forEach(function (k) { var o = el('option', '', ROLES[k].et); o.value = k; sel.appendChild(o); }); sel.value = rolSugerido(x.aspecto);
+        tx.appendChild(sel);
+        var bt = el('div', 'av-bt'), ok = el('button', 'av-ok', 'Agregar a la mesa'), no = el('button', 'av-no', 'Descartar'); ok.type = no.type = 'button';
+        ok.addEventListener('click', function () {
+          var f = agregar(sel.value); if (!f) return; f.aspecto = x.aspecto; reconstruir(f); marcar(); panelSel();
+          api('atender', { cuerpo: { id: state.id, sid: x.id, estado: 'agregada' } }).then(leerAvisos);
+          mensaje('Figura agregada. Recuerda guardar la mesa.');
+        });
+        no.addEventListener('click', function () { api('atender', { cuerpo: { id: state.id, sid: x.id, estado: 'descartada' } }).then(leerAvisos); });
+        bt.appendChild(ok); bt.appendChild(no); tx.appendChild(bt); it.appendChild(im); it.appendChild(tx); cont.appendChild(it);
+      });
+      if (pend.length > avisosPrev && avisosPrev !== -1) { sonido(); mensaje('🔔 El consultante eligió una figura.'); }
+      fl.hidden = !pend.length; fl.textContent = '🔔 ' + pend.length + (pend.length === 1 ? ' figura elegida por agregar' : ' figuras elegidas por agregar');
+      fl.onclick = function () { caja.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      document.title = (pend.length ? '(' + pend.length + ') ' : '') + 'Mesa sistémica 3D';
+      avisosPrev = pend.length;
+    } else {
+      var l = $('m-elec-lista'); l.textContent = '';
+      lista.slice(0, 8).forEach(function (x) { var d = el('div', 'el-it'); d.appendChild(el('span', '', (PERS[x.aspecto] || {}).et || x.aspecto)); d.appendChild(el('i', '', x.estado === 'pendiente' ? 'Esperando a tu terapeuta' : x.estado === 'agregada' ? 'Ya está en la mesa' : 'No usada')); l.appendChild(d); });
+    }
+  }
+  function leerAvisos() { if (!state.id) return; return api('avisos', {}, '&id=' + state.id).then(function (j) { pintarAvisos(j.avisos || []); }).catch(function () {}); }
+  function iniciarAvisos() { leerAvisos(); clearInterval(avisosT); avisosT = setInterval(function () { if (!document.hidden) leerAvisos(); }, 10000); }
   function construirGaleria() {
     var gal = $('m-gal'), r;
     try { r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); } catch (e) { gal.hidden = true; return; }
@@ -807,6 +910,8 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       var b = el('button'); b.type = 'button'; b.dataset.asp = a; b.title = PERS[a].et;
       var im = el('img'); im.alt = PERS[a].et; im.src = r.domElement.toDataURL('image/png'); b.appendChild(im); b.appendChild(document.createTextNode(PERS[a].et));
       b.addEventListener('click', function () {
+        if (!esT() && !CFG.esTerapeuta) { pedirFigura(a); return; }
+        if (!esT()) { mensaje('En la vista previa no se envían figuras.', true); return; }
         var f = porId(state.sel); if (!f) { mensaje('Primero toca una figura en la mesa y luego elige su personaje.', true); return; }
         f.aspecto = a; reconstruir(f); marcar(); panelSel();
       });
@@ -985,7 +1090,29 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   // ---------- guardar ----------
   var msgT;
   function mensaje(t, err) { var m = $('m-msg'); m.textContent = t; m.className = 'm-msg ' + (err ? 'err' : 'ok'); clearTimeout(msgT); if (!err) msgT = setTimeout(function () { m.textContent = ''; }, 4000); }
-  function marcar() { state.sucio = true; }
+  var autoT = null;
+  function marcar() { state.sucio = true; if (state.vivo && state.id && !state.previa) { clearTimeout(autoT); autoT = setTimeout(function () { if (state.sucio && !arrastre) guardar(true); else if (state.sucio) autoT = setTimeout(function () { guardar(true); }, 1500); }, 2500); } }
+  // Sincronización en vivo: trae los cambios que hizo la otra persona
+  function aplicarRemoto(j) {
+    var d = j.datos || {}, selPrev = state.sel;
+    Object.keys(objs).forEach(function (k) { figGrupo.remove(objs[k].grupo); delete objs[k]; });
+    state.figuras = []; state.sig = 1;
+    state.ciego = !!d.ciego; state.revelado = !!d.revelado;
+    (d.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); });
+    var act = document.activeElement;
+    if (act !== $('m-notas') && act !== $('m-notas-ter') && act !== $('m-meet')) { $('m-notas').value = d.notas || ''; if (CFG.esTerapeuta) $('m-notas-ter').value = d.notas_ter || ''; $('m-meet').value = d.meet || ''; }
+    $('m-ciego').checked = state.ciego; $('m-revelado').checked = state.revelado; $('m-fila-rev').hidden = !state.ciego; $('m-ciego-aviso').hidden = !oculto(); $('m-b-roles').hidden = oculto();
+    refrescarEtiquetas(); if (selPrev && porId(selPrev)) seleccionar(selPrev); else { state.sel = null; panelSel(); frases(); }
+    $('m-meet').dispatchEvent(new Event('input'));
+  }
+  function sincronizar() {
+    if (!state.vivo || !state.id || state.sucio || arrastre || state.previa || document.hidden) return;
+    api('cargar', {}, '&id=' + state.id).then(function (j) {
+      if (state.sucio || arrastre) return;
+      if (state.version && j.version !== state.version) { aplicarRemoto(j); mensaje('Mesa actualizada ✨'); }
+      state.version = j.version;
+    }).catch(function () {});
+  }
   function miniatura() {
     renderer.render(scene, camera);
     var c = document.createElement('canvas'); c.width = 280; c.height = 160; var g = c.getContext('2d');
@@ -993,13 +1120,13 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     g.drawImage(canvas, (sw - w) / 2, (sh - h) / 2, w, h, 0, 0, 280, 160);
     return c.toDataURL('image/jpeg', 0.7);
   }
-  function guardar() {
-    var titulo = $('m-titulo').value.trim(); if (!titulo) { mensaje('Escribe un título para tu mesa.', true); $('m-titulo').focus(); return; }
+  function guardar(auto) {
+    var titulo = $('m-titulo').value.trim(); if (!titulo) { if (auto !== true) { mensaje('Escribe un título para tu mesa.', true); $('m-titulo').focus(); } return; }
     var b = $('m-guardar'); b.disabled = true;
-    api('guardar', { cuerpo: { id: state.id, titulo: titulo, tema: $('m-tema').value, miniatura: miniatura(), consultante_email: CFG.esTerapeuta ? $('m-email').value.trim() : '',
+    api('guardar', { cuerpo: { id: state.id, titulo: titulo, tema: $('m-tema').value, miniatura: (auto === true) ? '' : miniatura(), consultante_email: CFG.esTerapeuta ? $('m-email').value.trim() : '',
       datos: { figuras: state.figuras.map(function (f) { return { id: f.id, rol: f.rol, nombre: f.nombre, x: f.x, z: f.z, rot: f.rot, tam: f.tam, acostado: !!f.acostado, aspecto: aspectoDe(f) }; }),
                ciego: state.ciego, revelado: state.revelado, consultante: $('m-cons').value.trim(), notas: $('m-notas').value.trim(), notas_ter: $('m-notas-ter').value.trim(), meet: $('m-meet').value.trim() } } })
-      .then(function (j) { state.id = j.id; state.sucio = false; history.replaceState(null, '', '/mesa-sistemica.php?id=' + j.id); $('m-borrar').hidden = false; mensaje('Mesa guardada.'); })
+      .then(function (j) { state.id = j.id; state.sucio = false; if (j.version) state.version = j.version; history.replaceState(null, '', '/mesa-sistemica.php?id=' + j.id); $('m-borrar').hidden = false; if (auto !== true) mensaje('Mesa guardada.'); })
       .catch(function (e) { mensaje(e.message, true); }).then(function () { b.disabled = false; });
   }
   function ocultarAyuda() { var a = $('m-ayuda'); if (a) a.style.opacity = 0; }
@@ -1053,7 +1180,9 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       modoCiego();
       mensaje(state.previa ? 'Vista previa: así ve la mesa el consultante.' : 'Volviste a tu vista de terapeuta.');
     });
-    $('m-guardar').addEventListener('click', guardar);
+    $('m-guardar').addEventListener('click', function () { guardar(); });
+    $('v-vivo').addEventListener('change', function () { state.vivo = this.checked; $('m-vivo-txt').textContent = this.checked ? 'Cambios compartidos al instante' : 'Sincronización apagada'; });
+    setInterval(sincronizar, 4000);
     ['m-titulo', 'm-tema', 'm-cons', 'm-notas', 'm-notas-ter', 'm-meet'].forEach(function (i) { $(i).addEventListener('input', marcar); });
     function actualizaMeet() { var v = $('m-meet').value.trim(), ok = /^https:\/\/meet\.google\.com\//i.test(v), b = $('m-meet-unir'); b.hidden = !ok; if (ok) b.href = v; }
     $('m-meet').addEventListener('input', actualizaMeet); actualizaMeet();
@@ -1073,7 +1202,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
         $('m-titulo').value = j.titulo; $('m-tema').value = j.tema; $('m-cons').value = (j.datos && j.datos.consultante) || ''; $('m-notas').value = (j.datos && j.datos.notas) || ''; $('m-notas-ter').value = (j.datos && j.datos.notas_ter) || ''; $('m-meet').value = (j.datos && j.datos.meet) || ''; actualizaMeet();
         state.ciego = !!j.datos.ciego; state.revelado = !!j.datos.revelado; $('m-ciego').checked = state.ciego; $('m-revelado').checked = state.revelado;
         $('m-fila-rev').hidden = !state.ciego; $('m-ciego-aviso').hidden = !oculto(); $('m-b-roles').hidden = oculto();
-        (j.datos.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); }); setTimeout(encuadrar, 300);
+        (j.datos.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); }); setTimeout(encuadrar, 300); iniciarAvisos(); state.version = j.version || '';
         refrescarEtiquetas();
         if (CFG.esTerapeuta && !j.mio) $('m-email').value = j.dueno_email || '';
         if (j.ficha) { var fx = $('m-ficha'); fx.hidden = false; fx.textContent = ''; var sx = { mujer: 'Mujer', hombre: 'Hombre', otro: 'Otro' };
