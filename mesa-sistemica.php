@@ -63,7 +63,7 @@ if (isset($_GET['api'])) {
     $dd = json_decode($f['datos'], true);
     $ficha = null;
     if ($esTerapeuta) { try { $qf = $pdo->prepare("SELECT nombre, edad, sexo, tema_consulta FROM fichas_mesa WHERE usuario_id = ? ORDER BY id DESC LIMIT 1"); $qf->execute([$f['usuario_id']]); $ficha = $qf->fetch(PDO::FETCH_ASSOC) ?: null; } catch (Throwable $e) {} }
-    if (!$esTerapeuta) $dd = mesaOcultarRoles($dd);
+    if (!$esTerapeuta) { $dd = mesaOcultarRoles($dd); if (is_array($dd)) unset($dd['notas_ter']); }
     mesaJson(['id' => (int)$f['id'], 'titulo' => $f['titulo'], 'tema' => $f['tema'], 'dueno' => $f['dueno'], 'mio' => (int)$f['usuario_id'] === (int)$usuario['id'],
               'dueno_email' => $esTerapeuta ? $f['dueno_email'] : null, 'ficha' => $ficha, 'datos' => $dd]);
   }
@@ -112,7 +112,8 @@ if (isset($_GET['api'])) {
     $meet = trim((string)($d['meet'] ?? ''));
     if ($meet !== '' && !preg_match('~^https://meet\.google\.com/[a-z0-9\-]{3,40}(\?[A-Za-z0-9=&_.%\-]{0,100})?$~i', $meet)) mesaJson(['error' => 'El enlace de Meet no es válido. Debe verse así: https://meet.google.com/abc-defg-hij'], 400);
     $datos = json_encode(['figuras' => $fig, 'consultante' => mb_substr(trim((string)($d['consultante'] ?? '')), 0, 80), 'notas' => mb_substr(trim((string)($d['notas'] ?? '')), 0, 2000), 'meet' => $meet,
-                          'ciego' => $ciego, 'revelado' => $revelado], JSON_UNESCAPED_UNICODE);
+                          'ciego' => $ciego, 'revelado' => $revelado,
+                          'notas_ter' => $esTerapeuta ? mb_substr(trim((string)($d['notas_ter'] ?? '')), 0, 4000) : (string)($dPrev['notas_ter'] ?? '')], JSON_UNESCAPED_UNICODE);
     $duenoNuevo = 0;
     $correo = $esTerapeuta ? mb_strtolower(trim((string)($in['consultante_email'] ?? ''))) : '';
     if ($correo !== '') {
@@ -160,7 +161,15 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
 .m-mut{color:var(--mut);font-size:14px}
 .m-aviso{font-size:12.5px;color:var(--mut);margin:14px 0 0}
 .m-btn{background:var(--oro);color:var(--azul);border:0;border-radius:30px;padding:13px 24px;font-weight:600;font-size:15px;cursor:pointer;text-decoration:none;display:inline-block}
-[hidden]{display:none!important}#m-video .m-btn{margin:6px 8px 6px 0;font-size:14px;padding:10px 18px}#m-video .m-btn-pri{background:var(--azul);color:#fff}#m-video h3{margin:0 0 6px}.m-btn:hover{filter:brightness(.96)}.m-btn.m-sec{background:#fff;border:2px solid var(--azul)}
+[hidden]{display:none!important}
+.m-rol-tag{font:600 12px Poppins,Arial,sans-serif;border-radius:20px;padding:5px 12px;background:#fff0d1;color:#7a5200}
+.m-previa{background:#fff;border:1.5px solid var(--azul);color:var(--azul);border-radius:20px;padding:5px 14px;font:600 12.5px Poppins,Arial,sans-serif;cursor:pointer}
+body.vista-ter .m-top{background:#211A33;border-bottom-color:#463058}body.vista-ter .m-top .m-marca,body.vista-ter .m-top .m-marca *,body.vista-ter .m-top nav a{color:#fff}
+body.vista-ter .m-rol-tag{background:#F5C343;color:#211A33}
+body.vista-ter .m-previa{background:transparent;border-color:#F5C343;color:#F5C343}
+body:not(.vista-ter) .solo-ter{display:none!important}body.vista-ter .solo-con{display:none!important}
+.m-hero-ter{background:linear-gradient(135deg,#211A33,#463058 60%,#C2607D)}.m-btn-sec{background:transparent!important;border:2px solid #F5C343;color:#F5C343!important}
+.m-guia{background:#e9f8ef;border-radius:14px;padding:12px 14px;font-size:14.5px}.m-guia b{display:block;font-family:Poppins,Arial,sans-serif;margin-bottom:4px}.m-guia ol{margin:0;padding-left:20px}#m-video .m-btn{margin:6px 8px 6px 0;font-size:14px;padding:10px 18px}#m-video .m-btn-pri{background:var(--azul);color:#fff}#m-video h3{margin:0 0 6px}.m-btn:hover{filter:brightness(.96)}.m-btn.m-sec{background:#fff;border:2px solid var(--azul)}
 /* lista */
 .m-lista{max-width:1000px;margin:0 auto;padding:22px 18px 60px}
 .m-hero{background:linear-gradient(135deg,#211A33,#3a2c55);color:#fff;border-radius:20px;padding:28px 26px;margin-bottom:22px}
@@ -210,34 +219,41 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
   .m-panel{border-left:0;border-top:1px solid var(--borde)}
 }
 
+body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 340px}
 </style>
-</head><body class="mesa-<?= $modo ?>">
+</head><body class="mesa-<?= $modo ?> <?= $esTerapeuta ? 'vista-ter' : 'vista-con' ?>">
 <header class="m-top"><a class="m-marca" href="<?= $esTerapeuta ? '/portal-terapeuta.php' : '/membresia.php' ?>"><img src="/assets/img/logo.png" alt=""><span>Aprender a Vivir Contigo<small>Mesa sistémica 3D</small></span></a>
-  <nav><?php if ($modo === 'editor'): ?><a href="/mesa-sistemica.php">← Mis mesas</a><?php endif; ?><a href="<?= $esTerapeuta ? '/portal-terapeuta.php' : '/membresia.php' ?>">Volver</a></nav></header>
+  <nav><span class="m-rol-tag" id="m-rol-tag"><?= $esTerapeuta ? 'Vista del terapeuta' : 'Tu mesa' ?></span><?php if ($modo === 'editor' && $esTerapeuta): ?><button type="button" class="m-previa" id="m-previa">Ver como consultante</button><?php endif; ?><?php if ($modo === 'editor'): ?><a href="/mesa-sistemica.php">← Mis mesas</a><?php endif; ?><a href="<?= $esTerapeuta ? '/portal-terapeuta.php' : '/membresia.php' ?>">Volver</a></nav></header>
 <script>window.MESA = <?= $cfg ?>;</script>
 <?php if ($modo === 'lista'): ?>
 <main class="m-lista">
+<?php if ($esTerapeuta): ?>
+  <div class="m-hero m-hero-ter"><h1>Mesas de mis consultantes</h1>
+    <p>Panel del terapeuta: abre la mesa de cualquier consultante, trabájala en sesión (por Meet) y usa el modo a ciegas, tus notas privadas y el diagrama de órdenes y lealtades.</p>
+    <a class="m-btn" href="/mesa-sistemica.php?id=0">+ Mesa nueva</a> <a class="m-btn m-btn-sec" href="/portal-terapeuta.php">Invitar a un consultante</a></div>
+<?php else: ?>
   <div class="m-hero"><h1>Tu mesa sistémica en 3D</h1>
-    <p>Un espacio para ver tu sistema familiar desde afuera: coloca a las personas, gíralas hacia donde miran, mira las distancias y lee frases que pueden ayudarte a reflexionar. <?= $esTerapeuta ? 'Como terapeuta ves las mesas de todas las personas y puedes ajustarlas.' : 'Tu terapeuta puede abrir tu mesa y trabajarla contigo en sesión.' ?></p>
+    <p>Un espacio para ver tu familia desde afuera: elige personajes, colócalos, gíralos hacia donde miran y juega con el tamaño. Tu terapeuta puede abrir tu mesa y trabajarla contigo en sesión.</p>
     <a class="m-btn" href="/mesa-sistemica.php?id=0">+ Crear una mesa nueva</a></div>
+<?php endif; ?>
   <div id="m-grid" class="m-grid"><p class="m-mut">Cargando…</p></div>
   <p class="m-aviso">Este ejercicio es complementario: no es un tratamiento psicológico ni sustituye un acompañamiento profesional.</p>
 </main>
 <?php else: ?>
 <main class="m-editor">
   <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
-    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label><input type="checkbox" id="v-nombres" checked> Nombres</label><label><input type="checkbox" id="v-galeria" checked> Personajes</label><label><input type="checkbox" id="v-simples"> Figuras simples</label></div>
+    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><button type="button" id="v-acercar">Acercar a las figuras</button><label><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label><input type="checkbox" id="v-nombres" checked> Nombres</label><label><input type="checkbox" id="v-galeria" checked> Personajes</label><label><input type="checkbox" id="v-simples"> Figuras simples</label></div>
     <div class="m-leyenda" style="padding:0 14px 8px;background:#fff"><span><i style="background:#F5C343"></i>Adelante</span><span><i style="background:#5b7fb5"></i>Atrás</span><span><i style="background:#C2607D"></i>Derecha</span><span><i style="background:#5aa469"></i>Izquierda</span></div></section>
   <aside class="m-panel">
     <div class="m-bloque"><label for="m-titulo">Título de la mesa</label><input id="m-titulo" autocomplete="off" maxlength="150" placeholder="Ej.: Mi familia de origen">
       <label for="m-tema">Tema</label><select id="m-tema"></select>
-      <div id="m-fila-cons"><label for="m-cons">Consultante</label><input id="m-cons" autocomplete="off" maxlength="80" placeholder="Nombre de la persona"></div>
-      <div id="m-fila-ter">
+      <div id="m-fila-cons" class="solo-ter"><label for="m-cons">Consultante</label><input id="m-cons" autocomplete="off" maxlength="80" placeholder="Nombre de la persona"></div>
+      <div id="m-fila-ter" class="solo-ter">
         <label for="m-email">Correo del consultante</label><input id="m-email" type="email" autocomplete="off" maxlength="120" placeholder="Para que la mesa le aparezca en su cuenta">
         <label class="m-fila-chk"><input type="checkbox" id="m-ciego"><span><b>Representantes a ciegas.</b> El consultante no ve los roles: solo «Representante 1, 2…» y elige qué personaje representa a cada uno.</span></label>
         <label class="m-fila-chk" id="m-fila-rev"><input type="checkbox" id="m-revelado"><span>Revelar los roles al consultante</span></label></div>
-      <div id="m-ficha" class="m-mut" hidden style="background:#fff6d9;border-radius:12px;padding:10px 12px;margin-top:8px"></div>
-      <p class="m-mut" id="m-dueno"></p></div>
+      <div id="m-ficha" class="m-mut solo-ter" hidden style="background:#fff6d9;border-radius:12px;padding:10px 12px;margin-top:8px"></div>
+      <p class="m-mut solo-ter" id="m-dueno"></p></div>
     <div class="m-bloque" id="m-b-roles"><h2>1. Agrega figuras</h2><div id="m-roles" class="m-roles"></div></div>
     <p class="m-mut" id="m-ciego-aviso" hidden>Cada representante lleva un rol que solo conoce tu terapeuta. Toca una figura y elige a su derecha, en «Personajes», cuál lo representa. Cámbiale el tamaño, acuéstala o gírala como lo sientas.</p>
     <div class="m-bloque" id="m-sel"><h2>2. Figura seleccionada</h2><p class="m-mut" id="m-sel-vacio">Toca una figura en el espacio para editarla.</p>
@@ -248,17 +264,19 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
         <p class="m-mut">Aspecto: toca un personaje en la columna de la izquierda.</p>
         <label>Hacia dónde mira</label><div class="m-giro"><button type="button" id="g-izq" aria-label="Girar a la izquierda">↺ 15°</button><input type="range" id="g-rot" min="0" max="359" aria-label="Orientación"><button type="button" id="g-der" aria-label="Girar a la derecha">↻ 15°</button></div>
         <label for="g-mirar">Mirar hacia…</label><select id="g-mirar"></select>
-        <p class="m-mut" id="m-dist"></p>
+        <p class="m-mut solo-ter" id="m-dist"></p>
         <button type="button" class="m-peligro" id="m-quitar">Quitar esta figura</button></div></div>
     <div class="m-bloque"><h2>3. Frases para decir</h2><div id="m-frases"><p class="m-mut">Selecciona una figura. Si está mirando a otra, verás frases que le puede decir.</p></div></div>
     <div class="m-bloque" id="m-video"><h3>Videollamada</h3>
-      <div id="m-fila-meet"><p class="m-mut">Crea la reunión en Google Meet, copia el enlace y pégalo aquí. Quien abra esta mesa verá el botón para unirse.</p>
+      <div id="m-fila-meet" class="solo-ter"><p class="m-mut">Crea la reunión en Google Meet, copia el enlace y pégalo aquí. Quien abra esta mesa verá el botón para unirse.</p>
         <a class="m-btn" href="https://meet.google.com/new" target="_blank" rel="noopener" id="m-meet-nueva">Crear reunión en Meet</a>
         <label for="m-meet">Enlace de la reunión</label><input id="m-meet" autocomplete="off" maxlength="200" placeholder="https://meet.google.com/abc-defg-hij"></div>
       <a class="m-btn m-btn-pri" id="m-meet-unir" href="#" target="_blank" rel="noopener" hidden>Unirme a la videollamada</a>
       <p class="m-mut">En Meet, usa «Presentar ahora» y elige esta pestaña para que la otra persona vea la mesa mientras la mueves.</p></div>
+    <div class="m-bloque solo-ter"><label for="m-notas-ter">Notas privadas del terapeuta</label><textarea id="m-notas-ter" rows="4" maxlength="4000" placeholder="Solo tú las ves. El consultante no tiene acceso a este espacio."></textarea></div>
+    <div class="m-bloque solo-con m-guia"><b>Cómo usar tu mesa</b><ol><li>Toca a quien quieras colocar y elige su personaje a la izquierda.</li><li>Arrástralo al lugar donde lo sientes; gíralo hacia donde mira.</li><li>Cambia su tamaño según cómo lo percibes: grande o pequeño.</li><li>Guarda tu mesa: tu terapeuta podrá verla.</li></ol></div>
     <div class="m-bloque"><label for="m-notas">Notas de la mesa</label><textarea id="m-notas" rows="3" maxlength="2000" placeholder="Lo que sentiste o notaste al ver la mesa"></textarea></div>
-    <div class="m-acciones"><button type="button" class="m-btn" id="m-guardar">Guardar mesa</button><button type="button" class="m-btn m-sec" id="m-imagen">Descargar imagen</button><button type="button" class="m-btn m-sec" id="m-diagrama">Descargar diagrama</button><button type="button" class="m-btn m-sec" id="m-borrar" hidden>Borrar mesa</button></div>
+    <div class="m-acciones"><button type="button" class="m-btn" id="m-guardar">Guardar mesa</button><button type="button" class="m-btn m-sec" id="m-imagen">Descargar imagen</button><button type="button" class="m-btn m-sec solo-ter" id="m-diagrama">Descargar diagrama</button><button type="button" class="m-btn m-sec" id="m-borrar" hidden>Borrar mesa</button></div>
     <p id="m-msg" class="m-msg" role="status"></p>
     <p class="m-aviso">Ejercicio complementario. Las frases son apoyo para reflexionar y no sustituyen un acompañamiento terapéutico.</p>
   </aside>
@@ -371,7 +389,7 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
     _: ['Aquí estoy. Esto es lo que siento: …', 'Miro a quién tengo delante y le digo lo que no he dicho.']
   };
 
-  var state = { id: CFG.id || 0, figuras: [], sel: null, sig: 1, sucio: false, miradas: true, nombres: true, simples: false, ciego: false, revelado: false };
+  var state = { id: CFG.id || 0, figuras: [], sel: null, sig: 1, sucio: false, miradas: true, nombres: true, simples: false, ciego: false, revelado: false, previa: false };
   var objs = {}; // id -> {grupo, sprite, anillo, mirada}
   var $ = function (id) { return document.getElementById(id); };
 
@@ -379,47 +397,102 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
   var wrap = $('m-canvas-wrap'), canvas = $('m-canvas');
   var renderer, scene, camera, controls, raycaster = new THREE.Raycaster(), plano = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   var figGrupo = new THREE.Group();
-  var objetivoCam = null;
+  var objetivoCam = null, escena = null;
 
   function iniciarEscena() {
     renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
-    scene = new THREE.Scene(); scene.background = new THREE.Color(0xf6efe1);
-    camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100); camera.position.set(0, 11, 15);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xd9c9a8, 0.85));
-    var sol = new THREE.DirectionalLight(0xffffff, 0.7); sol.position.set(5, 10, 6); sol.castShadow = true;
-    sol.shadow.mapSize.set(1024, 1024); var sc = sol.shadow.camera; sc.left = -10; sc.right = 10; sc.top = 10; sc.bottom = -10; scene.add(sol);
+    scene = new THREE.Scene();
+    // Cielo de amanecer suave
+    var cs = document.createElement('canvas'); cs.width = 16; cs.height = 256; var gs = cs.getContext('2d'), gr = gs.createLinearGradient(0, 0, 0, 256);
+    gr.addColorStop(0, '#cfd9ee'); gr.addColorStop(0.45, '#f1dcd6'); gr.addColorStop(0.75, '#f8e9d0'); gr.addColorStop(1, '#f3e8d6'); gs.fillStyle = gr; gs.fillRect(0, 0, 16, 256);
+    scene.background = new THREE.CanvasTexture(cs); scene.fog = new THREE.Fog(0xf3e6d3, 34, 80);
+    camera = new THREE.PerspectiveCamera(45, 1, 0.1, 140); camera.position.set(0, 9, 12.5);
+    scene.add(new THREE.HemisphereLight(0xfff6e6, 0xcdb998, 0.72));
+    var sol = new THREE.DirectionalLight(0xfff1d8, 0.95); sol.position.set(6, 12, 7); sol.castShadow = true;
+    sol.shadow.mapSize.set(2048, 2048); sol.shadow.radius = 4; var sc = sol.shadow.camera; sc.left = -12; sc.right = 12; sc.top = 12; sc.bottom = -12; scene.add(sol);
+    var relleno = new THREE.DirectionalLight(0xdbe6ff, 0.35); relleno.position.set(-7, 5, -6); scene.add(relleno);
     var L = 8.5; // la mesa es un cuadrado de 17 x 17
-    var piso = new THREE.Mesh(new THREE.PlaneGeometry(2 * L, 2 * L), new THREE.MeshStandardMaterial({ color: 0xfbf4e4, roughness: 1 }));
+    // Tierra / pasto suave alrededor, con anillos de energía
+    var suelo = new THREE.Mesh(new THREE.CircleGeometry(70, 64), new THREE.MeshStandardMaterial({ color: 0xe3dcc0, roughness: 1 }));
+    suelo.rotation.x = -Math.PI / 2; suelo.position.y = -0.32; suelo.receiveShadow = true; scene.add(suelo);
+    [16, 24, 34].forEach(function (r, k) { var an = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.12, 96), new THREE.MeshBasicMaterial({ color: 0xcdbf98, transparent: true, opacity: 0.55 - k * 0.12, side: THREE.DoubleSide }));
+      an.rotation.x = -Math.PI / 2; an.position.y = -0.3; scene.add(an); });
+    // Base de madera y tapete de lino con mandala
+    var base = new THREE.Mesh(new THREE.BoxGeometry(2 * L + 1.2, 0.32, 2 * L + 1.2), new THREE.MeshStandardMaterial({ color: 0x9c7149, roughness: 0.8 }));
+    base.position.y = -0.17; base.receiveShadow = true; base.castShadow = true; scene.add(base);
+    var tc = document.createElement('canvas'); tc.width = tc.height = 1024; var tg = tc.getContext('2d'), C = 512;
+    tg.fillStyle = '#ecd9b4'; tg.fillRect(0, 0, 1024, 1024);
+    for (var q = 0; q < 6000; q++) { tg.fillStyle = 'rgba(190,170,130,' + (Math.random() * 0.06) + ')'; tg.fillRect(Math.random() * 1024, Math.random() * 1024, 2, 2); } // fibra del lino
+    var rg = tg.createRadialGradient(C, C, 20, C, C, 520); rg.addColorStop(0, 'rgba(245,195,67,.28)'); rg.addColorStop(0.55, 'rgba(245,195,67,.07)'); rg.addColorStop(1, 'rgba(245,195,67,0)'); tg.fillStyle = rg; tg.fillRect(0, 0, 1024, 1024);
+    function circ(x, y, r, col, w) { tg.beginPath(); tg.arc(x, y, r, 0, 7); tg.strokeStyle = col; tg.lineWidth = w || 2; tg.stroke(); }
+    [60, 130, 200, 270, 340, 410].forEach(function (r, k) { circ(C, C, r, k % 2 ? 'rgba(194,96,125,.30)' : 'rgba(201,160,60,.45)', k % 2 ? 2 : 3); });
+    var rp = 70; circ(C, C, rp, 'rgba(201,160,60,.55)', 2.5); // flor de la vida
+    for (var k2 = 0; k2 < 6; k2++) { var a = k2 * Math.PI / 3; circ(C + Math.cos(a) * rp, C + Math.sin(a) * rp, rp, 'rgba(201,160,60,.5)', 2.5); circ(C + Math.cos(a) * rp * 2, C + Math.sin(a) * rp * 2, rp, 'rgba(194,96,125,.28)', 2); }
+    for (var k3 = 0; k3 < 16; k3++) { var b = k3 * Math.PI / 8; tg.save(); tg.translate(C, C); tg.rotate(b); tg.beginPath(); tg.moveTo(280, 0); tg.quadraticCurveTo(325, 26, 370, 0); tg.quadraticCurveTo(325, -26, 280, 0);
+      tg.fillStyle = k3 % 2 ? 'rgba(194,96,125,.22)' : 'rgba(90,164,105,.20)'; tg.fill(); tg.strokeStyle = 'rgba(201,160,60,.4)'; tg.lineWidth = 1.5; tg.stroke(); tg.restore(); }
+    for (var k4 = 0; k4 < 4; k4++) { var c4 = k4 * Math.PI / 2; tg.save(); tg.translate(C, C); tg.rotate(c4); circ(0, -455, 18, 'rgba(201,160,60,.6)', 3); circ(0, -455, 7, 'rgba(194,96,125,.6)', 3); tg.restore(); }
+    var ttx = new THREE.CanvasTexture(tc); ttx.anisotropy = 8;
+    var piso = new THREE.Mesh(new THREE.PlaneGeometry(2 * L, 2 * L), new THREE.MeshStandardMaterial({ map: ttx, roughness: 0.95 }));
     piso.rotation.x = -Math.PI / 2; piso.receiveShadow = true; scene.add(piso);
-    // Bordes de colores: adelante (hacia donde mira «Yo» al inicio), atrás, derecha e izquierda
+    // Marco: cuatro bandas de color (adelante, atrás, derecha, izquierda)
     var LADOS = [
-      { t: 'ADELANTE',  c: 0xF5C343, x: 0,  z: -L, w: 2 * L, h: 0.7 },
-      { t: 'ATRÁS',     c: 0x5b7fb5, x: 0,  z: L,  w: 2 * L, h: 0.7 },
-      { t: 'DERECHA',   c: 0xC2607D, x: L,  z: 0,  w: 0.7, h: 2 * L },
-      { t: 'IZQUIERDA', c: 0x5aa469, x: -L, z: 0,  w: 0.7, h: 2 * L }
+      { t: 'ADELANTE',  c: 0xE9B53A, x: 0,  z: -L, w: 2 * L, h: 0.55 },
+      { t: 'ATRÁS',     c: 0x5b7fb5, x: 0,  z: L,  w: 2 * L, h: 0.55 },
+      { t: 'DERECHA',   c: 0xC2607D, x: L,  z: 0,  w: 0.55, h: 2 * L },
+      { t: 'IZQUIERDA', c: 0x5aa469, x: -L, z: 0,  w: 0.55, h: 2 * L }
     ];
     LADOS.forEach(function (l) {
-      var b = new THREE.Mesh(new THREE.PlaneGeometry(l.w, l.h), new THREE.MeshBasicMaterial({ color: l.c }));
-      b.rotation.x = -Math.PI / 2; b.position.set(l.x * (l.w > l.h ? 1 : 0.959), 0.01, l.z * (l.w > l.h ? 0.959 : 1)); scene.add(b);
+      var b = new THREE.Mesh(new THREE.BoxGeometry(l.w, 0.12, l.h), new THREE.MeshStandardMaterial({ color: l.c, roughness: 0.55 }));
+      b.position.set(l.x * (l.w > l.h ? 1 : 0.968), 0.06, l.z * (l.w > l.h ? 0.968 : 1)); b.castShadow = true; scene.add(b);
       var c = document.createElement('canvas'); c.width = 512; c.height = 96; var g = c.getContext('2d');
       g.font = '700 54px Poppins, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#' + ('000000' + l.c.toString(16)).slice(-6); g.fillText(l.t, 256, 50);
       var tx = new THREE.CanvasTexture(c), sp = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.86), new THREE.MeshBasicMaterial({ map: tx, transparent: true }));
-      sp.rotation.x = -Math.PI / 2; sp.position.set(l.x * (l.w > l.h ? 0 : 1.1), 0.012, l.z * (l.w > l.h ? 1.1 : 0));
+      sp.rotation.x = -Math.PI / 2; sp.position.set(l.x * (l.w > l.h ? 0 : 1.12), 0.02, l.z * (l.w > l.h ? 1.12 : 0));
       if (l.w < l.h) sp.rotation.z = (l.x > 0) ? Math.PI / 2 : -Math.PI / 2;
-      if (l.t === 'ATRÁS') sp.position.z = L * 1.1; scene.add(sp);
+      scene.add(sp);
     });
-    [-4.25, 0, 4.25].forEach(function (v) {
-      [[v, 0, 0.03, 2 * L - 1.4], [0, v, 2 * L - 1.4, 0.03]].forEach(function (a) {
-        var ln = new THREE.Mesh(new THREE.PlaneGeometry(a[2], a[3]), new THREE.MeshBasicMaterial({ color: 0xe5d8b8 }));
-        ln.rotation.x = -Math.PI / 2; ln.position.set(a[0], 0.006, a[1]); scene.add(ln);
-      });
-    });
+    // Entorno: velas, plantas, cristales y piedras
+    var velas = [];
+    function vela(x, z) {
+      var gv = new THREE.Group(); gv.position.set(x, 0, z);
+      var cera = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.7, 16), new THREE.MeshStandardMaterial({ color: 0xfff3dc, roughness: 0.7 })); cera.position.y = 0.35; cera.castShadow = true; gv.add(cera);
+      var llama = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffd36b })); llama.scale.set(0.8, 1.5, 0.8); llama.position.y = 0.86; gv.add(llama);
+      var halo = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 12), new THREE.MeshBasicMaterial({ color: 0xffe0a0, transparent: true, opacity: 0.22 })); halo.position.y = 0.88; gv.add(halo);
+      scene.add(gv); velas.push(llama);
+    }
+    function planta(x, z, k) {
+      var gp = new THREE.Group(); gp.position.set(x, 0, z);
+      var maceta = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.42, 0.7, 18), new THREE.MeshStandardMaterial({ color: 0xc98a62, roughness: 0.8 })); maceta.position.y = 0.35; maceta.castShadow = true; gp.add(maceta);
+      for (var n = 0; n < 9; n++) { var h = 1.1 + (n % 3) * 0.45 * k, hoja = new THREE.Mesh(new THREE.ConeGeometry(0.17, h, 8), new THREE.MeshStandardMaterial({ color: n % 2 ? 0x5e9a62 : 0x79b073, roughness: 0.7 }));
+        var an = n * 0.7; hoja.position.set(Math.cos(an) * 0.22, 0.7 + h / 2 - 0.05, Math.sin(an) * 0.22); hoja.rotation.set(Math.sin(an) * 0.45, 0, -Math.cos(an) * 0.45); hoja.castShadow = true; gp.add(hoja); }
+      scene.add(gp);
+    }
+    function cristal(x, z, col, esc) {
+      var m = new THREE.Mesh(new THREE.OctahedronGeometry(0.45 * esc, 0), new THREE.MeshStandardMaterial({ color: col, roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.85 }));
+      m.scale.y = 1.9; m.position.set(x, 0.45 * esc * 1.9, z); m.rotation.y = x; m.castShadow = true; scene.add(m);
+    }
+    function piedras(x, z) {
+      [[0.55, 0.22, 0], [0.4, 0.17, 0.3], [0.26, 0.13, 0.52]].forEach(function (d, i) {
+        var m = new THREE.Mesh(new THREE.SphereGeometry(d[0], 16, 12), new THREE.MeshStandardMaterial({ color: i % 2 ? 0x9a9690 : 0xb5b0a6, roughness: 0.9 })); m.scale.y = 0.55; m.position.set(x + i * 0.06, d[2] + d[1], z); m.castShadow = true; scene.add(m); });
+    }
+    var E = L + 2.3;
+    [[-E, -E], [E, -E], [-E, E], [E, E]].forEach(function (c) { vela(c[0], c[1]); });
+    planta(-E - 1.6, 0.0, 1); planta(E + 1.6, -3, 1.2); planta(-E - 0.2, -E - 2, 1); planta(E + 0.5, E + 2, 0.9);
+    cristal(-E, -3.4, 0xb18ce0, 1); cristal(-E, 3.6, 0xe39bc4, 0.8); cristal(E, 4, 0x8fd1c4, 1); cristal(3.2, -E, 0xf0c35a, 0.8);
+    piedras(0, E + 1.2); piedras(-3.6, -E - 0.8);
+    // Motas de luz que flotan suavemente
+    var np = 90, pos = new Float32Array(np * 3);
+    for (var pi = 0; pi < np; pi++) { pos[pi * 3] = (Math.random() - 0.5) * 36; pos[pi * 3 + 1] = 0.5 + Math.random() * 9; pos[pi * 3 + 2] = (Math.random() - 0.5) * 36; }
+    var pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    var motas = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xffe6a8, size: 0.16, transparent: true, opacity: 0.7, depthWrite: false }));
+    scene.add(motas);
+    escena = { motas: motas, velas: velas };
     scene.add(figGrupo);
     canvas.addEventListener('pointerdown', alBajar); // antes que OrbitControls, para poder desactivarlo al arrastrar una figura
     controls = new THREE.OrbitControls(camera, canvas);
-    controls.enableDamping = true; controls.enablePan = false; controls.minDistance = 4; controls.maxDistance = 30;
+    controls.enableDamping = true; controls.enablePan = false; controls.minDistance = 3; controls.maxDistance = 34;
     controls.maxPolarAngle = Math.PI / 2 - 0.04; controls.target.set(0, 0.2, 0);
     canvas.addEventListener('pointermove', alMover); window.addEventListener('pointerup', alSoltar); canvas.addEventListener('pointercancel', alSoltar);
     window.addEventListener('resize', ajustar); ajustar();
@@ -428,6 +501,10 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
         camera.position.lerp(objetivoCam, 0.14);
         if (camera.position.distanceTo(objetivoCam) < 0.03) objetivoCam = null;
       }
+      var tt = performance.now() / 1000;
+      if (escena) { escena.motas.rotation.y = tt * 0.015; var pa = escena.motas.geometry.attributes.position; for (var q2 = 0; q2 < pa.count; q2 += 3) pa.array[q2 * 3 + 1] += Math.sin(tt + q2) * 0.0016; pa.needsUpdate = true;
+        escena.velas.forEach(function (l, k) { l.scale.y = 1.5 + Math.sin(tt * 7 + k * 2) * 0.18; }); }
+      actualizarMiradas();
       controls.update(); renderer.render(scene, camera); requestAnimationFrame(bucle);
     })();
   }
@@ -437,23 +514,68 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
   }
 
   // ---------- figuras ----------
-  function oculto() { return state.ciego && !state.revelado && !CFG.esTerapeuta; }
+  function esT() { return CFG.esTerapeuta && !state.previa; }
+  function oculto() { return state.ciego && !state.revelado && !esT(); }
   function indice(f) { return state.figuras.indexOf(f); }
   function etiqueta(f) {
     if (oculto()) return 'Representante ' + (indice(f) + 1);
     var n = f.nombre || ROLES[f.rol].et;
-    return (state.ciego && CFG.esTerapeuta) ? (indice(f) + 1) + ' · ' + n : n;
+    return (state.ciego && esT()) ? (indice(f) + 1) + ' · ' + n : n;
   }
   function crearSprite(texto) {
     var c = document.createElement('canvas'); c.width = 384; c.height = 96; var g = c.getContext('2d');
-    g.font = '600 38px Poppins, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    var w = Math.min(366, g.measureText(texto).width + 34);
+    g.font = '600 44px Poppins, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    var w = Math.min(374, g.measureText(texto).width + 36);
     g.fillStyle = 'rgba(33,26,51,.88)'; var x = (384 - w) / 2, y = 18, h = 60, r = 28;
     g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); g.fill();
     g.fillStyle = '#fff'; g.fillText(texto, 192, 49, 340);
     var t = new THREE.CanvasTexture(c); t.anisotropy = 4;
     var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false }));
-    s.scale.set(2.4, 0.6, 1); s.renderOrder = 10; return s;
+    s.scale.set(3.0, 0.75, 1); s.renderOrder = 10; return s;
+  }
+  var FIG = 1.28, haces = {};
+  // Contorno suave (estilo caricatura) para que cada personaje se destaque del piso
+  function contorno(grp) {
+    var lista = []; grp.traverse(function (m) { if (m.isMesh && !m.userData.cont) lista.push(m); });
+    lista.forEach(function (m) {
+      var pr = m.geometry.parameters; if (pr && pr.radius && pr.radius < 0.07) return;
+      var o = new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({ color: 0x2a2140, side: THREE.BackSide }));
+      o.userData.cont = true; o.position.copy(m.position); o.rotation.copy(m.rotation); o.scale.set(m.scale.x * 1.07, m.scale.y * 1.07, m.scale.z * 1.07); m.parent.add(o);
+    });
+  }
+  // Mirada entre figuras: haz de luz hacia quien miran (dorado si se miran mutuamente) y campo visual en el piso
+  function actualizarMiradas() {
+    var vivos = {}; var Y = new THREE.Vector3(0, 1, 0);
+    state.figuras.forEach(function (f) {
+      var o = objs[f.id], R = ROLES[f.rol]; if (!o) return; var ok = state.miradas && !f.acostado && !R.cubo && !R.roca; vivos[f.id] = 1;
+      var t = ok ? objetivoDeMirada(f) : null, h = haces[f.id];
+      if (!t) { o.mirada.material.color.setHex(0xC2607D); o.mirada.material.opacity = 0.17; if (h) h.g.visible = false; return; }
+      var mutua = objetivoDeMirada(t) === f;
+      var col = mutua ? 0xF5C343 : 0xE0708E;
+      o.mirada.material.color.setHex(col); o.mirada.material.opacity = 0.3;
+      if (!h) {
+        var gh = new THREE.Group(), nuc = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 10), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 })),
+            ha = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1, 12), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.2, depthWrite: false })),
+            pu = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.4, 14), new THREE.MeshBasicMaterial({ color: col }));
+        gh.add(nuc); gh.add(ha); gh.add(pu); figGrupo.add(gh); h = haces[f.id] = { g: gh, nuc: nuc, ha: ha, pu: pu };
+      }
+      var to = objs[t.id], a = new THREE.Vector3(f.x + Math.sin(f.rot) * 0.3, o.ojos * (f.tam || 1) * FIG, f.z + Math.cos(f.rot) * 0.3),
+          b = new THREE.Vector3(t.x, to.ojos * 0.85 * (t.tam || 1) * FIG, t.z), d = b.clone().sub(a), L2 = d.length(); if (L2 < 0.5) { h.g.visible = false; return; }
+      var u = d.clone().normalize(); b.sub(u.clone().multiplyScalar(0.55)); d = b.clone().sub(a); L2 = d.length();
+      h.g.visible = true; h.nuc.material.color.setHex(col); h.ha.material.color.setHex(col); h.pu.material.color.setHex(col);
+      var mid = a.clone().add(b).multiplyScalar(0.5), q = new THREE.Quaternion().setFromUnitVectors(Y, u);
+      [h.nuc, h.ha].forEach(function (m) { m.position.copy(mid); m.quaternion.copy(q); m.scale.set(1, L2, 1); });
+      h.pu.position.copy(b).add(u.clone().multiplyScalar(0.2)); h.pu.quaternion.copy(q);
+    });
+    Object.keys(haces).forEach(function (k) { if (!vivos[k]) haces[k].g.visible = false; });
+  }
+  // Encuadra la cámara sobre las figuras para que se aprecien bien
+  function encuadrar() {
+    if (!state.figuras.length || !controls) return;
+    var cx = 0, cz = 0; state.figuras.forEach(function (f) { cx += f.x; cz += f.z; }); cx /= state.figuras.length; cz /= state.figuras.length;
+    var r = 0; state.figuras.forEach(function (f) { r = Math.max(r, Math.hypot(f.x - cx, f.z - cz)); });
+    var d = Math.max(8, Math.min(20, 6.5 + r * 1.25));
+    controls.target.set(cx, 0.9, cz); objetivoCam = new THREE.Vector3(cx, d * 0.62, cz + d);
   }
   // ---- personaje 3D estilo caricatura ----
   function mkHumano(p, opaca) {
@@ -499,7 +621,7 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
     var colBase = oculto() ? 0xb9b4c4 : R.color;
     var mat = new THREE.MeshStandardMaterial({ color: R.color, roughness: 0.55, transparent: !!R.opaca, opacity: R.opaca || 1 });
     var baseMat = new THREE.MeshStandardMaterial({ color: colBase, roughness: 0.55 });
-    var base = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.46, 0.08, 32), baseMat); base.position.y = 0.04; g.add(base);
+    var base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.58, 0.1, 40), baseMat); base.position.y = 0.05; base.receiveShadow = true; g.add(base);
     var cuerpo = new THREE.Group(), tope = 2.0, ojos = 1.8, esc = 1;
     if (R.cubo) {
       var cubo = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), mat); cubo.position.y = 0.5; cubo.rotation.y = 0.6; cuerpo.add(cubo); tope = 1.2; ojos = 0.5;
@@ -517,11 +639,12 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
       var h = mkHumano(look(f), R.opaca); cuerpo.add(h); tope = h.userData.tope; ojos = tope * 0.88;
     }
     cuerpo.traverse(function (m) { if (m.isMesh) m.castShadow = true; });
+    if (!R.opaca) contorno(cuerpo);
     g.add(cuerpo);
-    var anillo = new THREE.Mesh(new THREE.RingGeometry(0.56, 0.7, 40), new THREE.MeshBasicMaterial({ color: 0x211A33, side: THREE.DoubleSide }));
+    var anillo = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.86, 48), new THREE.MeshBasicMaterial({ color: 0xF5C343, side: THREE.DoubleSide, transparent: true, opacity: 0.95 }));
     anillo.rotation.x = -Math.PI / 2; anillo.position.y = 0.02; anillo.visible = false; g.add(anillo);
-    var geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.02, 0.34), new THREE.Vector3(0, 0.02, 2.6)]);
-    var mirada = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xC2607D, transparent: true, opacity: 0.75 })); g.add(mirada);
+    var mirada = new THREE.Mesh(new THREE.CircleGeometry(3.6, 32, -Math.PI / 2 - 0.42, 0.84), new THREE.MeshBasicMaterial({ color: 0xC2607D, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false }));
+    mirada.rotation.x = -Math.PI / 2; mirada.position.y = 0.04; g.add(mirada);
     var sprite = crearSprite(etiqueta(f)); g.add(sprite);
     figGrupo.add(g);
     objs[f.id] = { grupo: g, cuerpo: cuerpo, sprite: sprite, anillo: anillo, mirada: mirada, base: base, tope: tope, ojos: ojos };
@@ -530,11 +653,11 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
   // tamaño, postura (de pie o acostada), mirada y etiqueta
   function aplicarForma(f) {
     var o = objs[f.id]; if (!o) return; var R = ROLES[f.rol], t = f.tam || 1;
-    o.grupo.scale.setScalar(t);
+    o.grupo.scale.setScalar(t * FIG);
     var ac = !!f.acostado;
     o.cuerpo.rotation.x = ac ? -Math.PI / 2 : 0;
     o.cuerpo.position.set(0, ac ? 0.3 : 0, ac ? o.tope * 0.5 : 0);
-    o.mirada.position.y = ac ? 0 : o.ojos; o.mirada.visible = state.miradas && !ac && !R.cubo && !R.roca;
+    o.mirada.visible = state.miradas && !ac && !R.cubo && !R.roca;
     o.sprite.position.set(0, ac ? 0.9 : o.tope + 0.35, ac ? 0 : 0);
     o.sprite.visible = state.nombres;
     colocar(f);
@@ -867,7 +990,7 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
     var b = $('m-guardar'); b.disabled = true;
     api('guardar', { cuerpo: { id: state.id, titulo: titulo, tema: $('m-tema').value, miniatura: miniatura(), consultante_email: CFG.esTerapeuta ? $('m-email').value.trim() : '',
       datos: { figuras: state.figuras.map(function (f) { return { id: f.id, rol: f.rol, nombre: f.nombre, x: f.x, z: f.z, rot: f.rot, tam: f.tam, acostado: !!f.acostado, aspecto: aspectoDe(f) }; }),
-               ciego: state.ciego, revelado: state.revelado, consultante: $('m-cons').value.trim(), notas: $('m-notas').value.trim(), meet: $('m-meet').value.trim() } } })
+               ciego: state.ciego, revelado: state.revelado, consultante: $('m-cons').value.trim(), notas: $('m-notas').value.trim(), notas_ter: $('m-notas-ter').value.trim(), meet: $('m-meet').value.trim() } } })
       .then(function (j) { state.id = j.id; state.sucio = false; history.replaceState(null, '', '/mesa-sistemica.php?id=' + j.id); $('m-borrar').hidden = false; mensaje('Mesa guardada.'); })
       .catch(function (e) { mensaje(e.message, true); }).then(function () { b.disabled = false; });
   }
@@ -893,8 +1016,9 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
       setRot(f, Math.atan2(o.x - f.x, o.z - f.z)); this.value = '';
     });
     $('m-quitar').addEventListener('click', function () { if (state.sel != null) quitar(state.sel); });
-    $('v-arriba').addEventListener('click', function () { objetivoCam = new THREE.Vector3(0, 21, 0.01); });
-    $('v-frente').addEventListener('click', function () { objetivoCam = new THREE.Vector3(0, 6.5, 15); });
+    $('v-arriba').addEventListener('click', function () { controls.target.set(0, 0.2, 0); objetivoCam = new THREE.Vector3(0, 22, 0.01); });
+    $('v-acercar').addEventListener('click', encuadrar);
+    $('v-frente').addEventListener('click', function () { controls.target.set(0, 0.9, 0); objetivoCam = new THREE.Vector3(0, 6, 14); });
     $('v-miradas').addEventListener('change', function () { state.miradas = this.checked; state.figuras.forEach(aplicarForma); });
     $('v-nombres').addEventListener('change', function () { state.nombres = this.checked; state.figuras.forEach(aplicarForma); });
     $('v-galeria').addEventListener('change', function () { $('m-gal').hidden = !this.checked; });
@@ -913,8 +1037,16 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
     });
     $('m-revelado').addEventListener('change', function () { state.revelado = this.checked; marcar(); modoCiego(); });
     $('m-diagrama').addEventListener('click', diagrama);
+    if ($('m-previa')) $('m-previa').addEventListener('click', function () {
+      state.previa = !state.previa;
+      document.body.classList.toggle('vista-ter', !state.previa);
+      this.textContent = state.previa ? 'Volver a vista de terapeuta' : 'Ver como consultante';
+      $('m-rol-tag').textContent = state.previa ? 'Así lo ve el consultante' : 'Vista del terapeuta';
+      modoCiego();
+      mensaje(state.previa ? 'Vista previa: así ve la mesa el consultante.' : 'Volviste a tu vista de terapeuta.');
+    });
     $('m-guardar').addEventListener('click', guardar);
-    ['m-titulo', 'm-tema', 'm-cons', 'm-notas', 'm-meet'].forEach(function (i) { $(i).addEventListener('input', marcar); });
+    ['m-titulo', 'm-tema', 'm-cons', 'm-notas', 'm-notas-ter', 'm-meet'].forEach(function (i) { $(i).addEventListener('input', marcar); });
     function actualizaMeet() { var v = $('m-meet').value.trim(), ok = /^https:\/\/meet\.google\.com\//i.test(v), b = $('m-meet-unir'); b.hidden = !ok; if (ok) b.href = v; }
     $('m-meet').addEventListener('input', actualizaMeet); actualizaMeet();
     $('m-imagen').addEventListener('click', function () {
@@ -930,7 +1062,7 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
 
     if (state.id) {
       api('cargar', {}, '&id=' + state.id).then(function (j) {
-        $('m-titulo').value = j.titulo; $('m-tema').value = j.tema; $('m-cons').value = (j.datos && j.datos.consultante) || ''; $('m-notas').value = (j.datos && j.datos.notas) || ''; $('m-meet').value = (j.datos && j.datos.meet) || ''; actualizaMeet();
+        $('m-titulo').value = j.titulo; $('m-tema').value = j.tema; $('m-cons').value = (j.datos && j.datos.consultante) || ''; $('m-notas').value = (j.datos && j.datos.notas) || ''; $('m-notas-ter').value = (j.datos && j.datos.notas_ter) || ''; $('m-meet').value = (j.datos && j.datos.meet) || ''; actualizaMeet();
         state.ciego = !!j.datos.ciego; state.revelado = !!j.datos.revelado; $('m-ciego').checked = state.ciego; $('m-revelado').checked = state.revelado;
         $('m-fila-rev').hidden = !state.ciego; $('m-ciego-aviso').hidden = !oculto(); $('m-b-roles').hidden = oculto();
         (j.datos.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); });
