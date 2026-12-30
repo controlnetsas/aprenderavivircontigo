@@ -397,7 +397,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   var wrap = $('m-canvas-wrap'), canvas = $('m-canvas');
   var renderer, scene, camera, controls, raycaster = new THREE.Raycaster(), plano = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   var figGrupo = new THREE.Group();
-  var objetivoCam = null, escena = null;
+  var objetivoCam = null, objetivoTar = null, escena = null;
 
   function iniciarEscena() {
     renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, preserveDrawingBuffer: true });
@@ -406,24 +406,24 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     scene = new THREE.Scene();
     // Cielo de amanecer suave
     var cs = document.createElement('canvas'); cs.width = 16; cs.height = 256; var gs = cs.getContext('2d'), gr = gs.createLinearGradient(0, 0, 0, 256);
-    gr.addColorStop(0, '#cfd9ee'); gr.addColorStop(0.45, '#f1dcd6'); gr.addColorStop(0.75, '#f8e9d0'); gr.addColorStop(1, '#f3e8d6'); gs.fillStyle = gr; gs.fillRect(0, 0, 16, 256);
-    scene.background = new THREE.CanvasTexture(cs); scene.fog = new THREE.Fog(0xf3e6d3, 34, 80);
-    camera = new THREE.PerspectiveCamera(45, 1, 0.1, 140); camera.position.set(0, 6.5, 9.5);
-    scene.add(new THREE.HemisphereLight(0xfff6e6, 0xcdb998, 0.72));
-    var sol = new THREE.DirectionalLight(0xfff1d8, 0.95); sol.position.set(6, 12, 7); sol.castShadow = true;
-    sol.shadow.mapSize.set(2048, 2048); sol.shadow.radius = 4; var sc = sol.shadow.camera; sc.left = -12; sc.right = 12; sc.top = 12; sc.bottom = -12; scene.add(sol);
+    gr.addColorStop(0, '#6f6ab8'); gr.addColorStop(0.4, '#9a8fd0'); gr.addColorStop(0.75, '#c3b8e6'); gr.addColorStop(1, '#dcd6f0'); gs.fillStyle = gr; gs.fillRect(0, 0, 16, 256);
+    scene.background = new THREE.CanvasTexture(cs); scene.fog = new THREE.Fog(0xb9b0e0, 45, 110);
+    camera = new THREE.PerspectiveCamera(45, 1, 0.1, 220); camera.position.set(0, 8.5, 13);
+    scene.add(new THREE.HemisphereLight(0xe8e2ff, 0x8f84c4, 0.7));
+    var sol = new THREE.DirectionalLight(0xfff1d8, 0.7); sol.position.set(6, 12, 7); sol.castShadow = true;
+    sol.shadow.mapSize.set(2048, 2048); sol.shadow.radius = 4; var sc = sol.shadow.camera; sc.left = -17; sc.right = 17; sc.top = 17; sc.bottom = -17; scene.add(sol);
     var relleno = new THREE.DirectionalLight(0xdbe6ff, 0.35); relleno.position.set(-7, 5, -6); scene.add(relleno);
-    var L = 8.5; // la mesa es un cuadrado de 17 x 17
+    var L = 11.5; // la mesa es un cuadrado de 23 x 23
     // Tierra / pasto suave alrededor, con anillos de energía
-    var suelo = new THREE.Mesh(new THREE.CircleGeometry(70, 64), new THREE.MeshStandardMaterial({ color: 0xe3dcc0, roughness: 1 }));
+    var suelo = new THREE.Mesh(new THREE.CircleGeometry(110, 64), new THREE.MeshStandardMaterial({ color: 0x6f64b0, roughness: 1 }));
     suelo.rotation.x = -Math.PI / 2; suelo.position.y = -0.32; suelo.receiveShadow = true; scene.add(suelo);
-    [16, 24, 34].forEach(function (r, k) { var an = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.12, 96), new THREE.MeshBasicMaterial({ color: 0xcdbf98, transparent: true, opacity: 0.55 - k * 0.12, side: THREE.DoubleSide }));
+    [21, 30, 42, 56].forEach(function (r, k) { var an = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.12, 96), new THREE.MeshBasicMaterial({ color: 0xd9cffa, transparent: true, opacity: 0.6 - k * 0.12, side: THREE.DoubleSide }));
       an.rotation.x = -Math.PI / 2; an.position.y = -0.3; scene.add(an); });
     // Base de madera y tapete de lino con mandala
     var base = new THREE.Mesh(new THREE.BoxGeometry(2 * L + 1.2, 0.32, 2 * L + 1.2), new THREE.MeshStandardMaterial({ color: 0x9c7149, roughness: 0.8 }));
     base.position.y = -0.17; base.receiveShadow = true; base.castShadow = true; scene.add(base);
     var tc = document.createElement('canvas'); tc.width = tc.height = 1024; var tg = tc.getContext('2d'), C = 512;
-    tg.fillStyle = '#ecd9b4'; tg.fillRect(0, 0, 1024, 1024);
+    tg.fillStyle = '#cfc4e6'; tg.fillRect(0, 0, 1024, 1024);
     for (var q = 0; q < 6000; q++) { tg.fillStyle = 'rgba(190,170,130,' + (Math.random() * 0.06) + ')'; tg.fillRect(Math.random() * 1024, Math.random() * 1024, 2, 2); } // fibra del lino
     var rg = tg.createRadialGradient(C, C, 20, C, C, 520); rg.addColorStop(0, 'rgba(245,195,67,.28)'); rg.addColorStop(0.55, 'rgba(245,195,67,.07)'); rg.addColorStop(1, 'rgba(245,195,67,0)'); tg.fillStyle = rg; tg.fillRect(0, 0, 1024, 1024);
     function circ(x, y, r, col, w) { tg.beginPath(); tg.arc(x, y, r, 0, 7); tg.strokeStyle = col; tg.lineWidth = w || 2; tg.stroke(); }
@@ -434,7 +434,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       tg.fillStyle = k3 % 2 ? 'rgba(194,96,125,.22)' : 'rgba(90,164,105,.20)'; tg.fill(); tg.strokeStyle = 'rgba(201,160,60,.4)'; tg.lineWidth = 1.5; tg.stroke(); tg.restore(); }
     for (var k4 = 0; k4 < 4; k4++) { var c4 = k4 * Math.PI / 2; tg.save(); tg.translate(C, C); tg.rotate(c4); circ(0, -455, 18, 'rgba(201,160,60,.6)', 3); circ(0, -455, 7, 'rgba(194,96,125,.6)', 3); tg.restore(); }
     var ttx = new THREE.CanvasTexture(tc); ttx.anisotropy = 8;
-    var piso = new THREE.Mesh(new THREE.PlaneGeometry(2 * L, 2 * L), new THREE.MeshStandardMaterial({ map: ttx, roughness: 0.95 }));
+    var piso = new THREE.Mesh(new THREE.PlaneGeometry(2 * L, 2 * L), new THREE.MeshStandardMaterial({ map: ttx, color: 0xb9b0d4, roughness: 0.95 }));
     piso.rotation.x = -Math.PI / 2; piso.receiveShadow = true; scene.add(piso);
     // Marco: cuatro bandas de color (adelante, atrás, derecha, izquierda)
     var LADOS = [
@@ -484,22 +484,22 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     piedras(0, E + 1.2); piedras(-3.6, -E - 0.8);
     // Motas de luz que flotan suavemente
     var np = 90, pos = new Float32Array(np * 3);
-    for (var pi = 0; pi < np; pi++) { pos[pi * 3] = (Math.random() - 0.5) * 36; pos[pi * 3 + 1] = 0.5 + Math.random() * 9; pos[pi * 3 + 2] = (Math.random() - 0.5) * 36; }
+    for (var pi = 0; pi < np; pi++) { pos[pi * 3] = (Math.random() - 0.5) * 50; pos[pi * 3 + 1] = 0.5 + Math.random() * 11; pos[pi * 3 + 2] = (Math.random() - 0.5) * 50; }
     var pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    var motas = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xffe6a8, size: 0.16, transparent: true, opacity: 0.7, depthWrite: false }));
+    var motas = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xf4eaff, size: 0.18, transparent: true, opacity: 0.7, depthWrite: false }));
     scene.add(motas);
     escena = { motas: motas, velas: velas };
     scene.add(figGrupo);
     canvas.addEventListener('pointerdown', alBajar); // antes que OrbitControls, para poder desactivarlo al arrastrar una figura
     controls = new THREE.OrbitControls(camera, canvas);
-    controls.enableDamping = true; controls.enablePan = false; controls.minDistance = 3; controls.maxDistance = 34;
+    controls.enableDamping = true; controls.enablePan = false; controls.minDistance = 3; controls.maxDistance = 44;
     controls.maxPolarAngle = Math.PI / 2 - 0.04; controls.target.set(0, 0.2, 0);
     canvas.addEventListener('pointermove', alMover); window.addEventListener('pointerup', alSoltar); canvas.addEventListener('pointercancel', alSoltar);
     window.addEventListener('resize', ajustar); ajustar();
     (function bucle() {
       if (objetivoCam) {
-        camera.position.lerp(objetivoCam, 0.14);
-        if (camera.position.distanceTo(objetivoCam) < 0.03) objetivoCam = null;
+        camera.position.lerp(objetivoCam, 0.14); if (objetivoTar) controls.target.lerp(objetivoTar, 0.14);
+        if (camera.position.distanceTo(objetivoCam) < 0.03) { objetivoCam = null; objetivoTar = null; }
       }
       var tt = performance.now() / 1000;
       if (escena) { escena.motas.rotation.y = tt * 0.015; var pa = escena.motas.geometry.attributes.position; for (var q2 = 0; q2 < pa.count; q2 += 3) pa.array[q2 * 3 + 1] += Math.sin(tt + q2) * 0.0016; pa.needsUpdate = true;
@@ -569,13 +569,19 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     });
     Object.keys(haces).forEach(function (k) { if (!vivos[k]) haces[k].g.visible = false; });
   }
+  // Acerca la cámara a la figura seleccionada, conservando el ángulo de vista
+  function enfocar(id) {
+    var f = porId(id); if (!f || !controls) return;
+    var tg = new THREE.Vector3(f.x, 1.1, f.z), dir = camera.position.clone().sub(controls.target); dir.y = Math.max(dir.y, dir.length() * 0.45); dir.normalize();
+    objetivoTar = tg; objetivoCam = tg.clone().add(dir.multiplyScalar(8.5));
+  }
   // Encuadra la cámara sobre las figuras para que se aprecien bien
   function encuadrar() {
     if (!state.figuras.length || !controls) return;
     var cx = 0, cz = 0; state.figuras.forEach(function (f) { cx += f.x; cz += f.z; }); cx /= state.figuras.length; cz /= state.figuras.length;
     var r = 0; state.figuras.forEach(function (f) { r = Math.max(r, Math.hypot(f.x - cx, f.z - cz)); });
-    var d = Math.max(6, Math.min(20, 5 + r * 1.2));
-    controls.target.set(cx, 0.9, cz); objetivoCam = new THREE.Vector3(cx, d * 0.62, cz + d);
+    var d = Math.max(9, Math.min(24, 7 + r * 1.2));
+    objetivoTar = new THREE.Vector3(cx, 0.9, cz); objetivoCam = new THREE.Vector3(cx, d * 0.62, cz + d);
   }
   // ---- personaje 3D estilo caricatura ----
   function mkHumano(p, opaca) {
@@ -653,7 +659,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   // tamaño, postura (de pie o acostada), mirada y etiqueta
   function aplicarForma(f) {
     var o = objs[f.id]; if (!o) return; var R = ROLES[f.rol], t = f.tam || 1;
-    o.grupo.scale.setScalar(t * FIG);
+    o.grupo.scale.setScalar(t * FIG * (state.sel === f.id ? 1.3 : 1));
     var ac = !!f.acostado;
     o.cuerpo.rotation.x = ac ? -Math.PI / 2 : 0;
     o.cuerpo.position.set(0, ac ? 0.3 : 0, ac ? o.tope * 0.5 : 0);
@@ -725,10 +731,11 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     if (!arrastre) { canvas.style.cursor = figuraBajo(ev) != null ? 'grab' : ''; return; }
     var pt = new THREE.Vector3(); rayo(ev); if (!raycaster.ray.intersectPlane(plano, pt)) return;
     var f = porId(arrastre.id), x = pt.x + arrastre.dx, z = pt.z + arrastre.dz;
-    x = Math.max(-7.7, Math.min(7.7, x)); z = Math.max(-7.7, Math.min(7.7, z));
+    x = Math.max(-10.7, Math.min(10.7, x)); z = Math.max(-10.7, Math.min(10.7, z));
     f.x = x; f.z = z; colocar(f); marcar(); canvas.style.cursor = 'grabbing'; distancias(); frases();
   }
   function alSoltar(ev) {
+    if (arrastre && inicioClic && ev && Math.hypot(ev.clientX - inicioClic.x, ev.clientY - inicioClic.y) < 5) enfocar(arrastre.id);
     if (arrastre) { arrastre = null; controls.enabled = true; canvas.style.cursor = ''; }
     if (inicioClic && inicioClic.id == null && ev && Math.hypot(ev.clientX - inicioClic.x, ev.clientY - inicioClic.y) < 5) seleccionar(null);
     inicioClic = null;
@@ -736,6 +743,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   function seleccionar(id) {
     state.sel = id;
     Object.keys(objs).forEach(function (k) { objs[k].anillo.visible = (+k === id); });
+    state.figuras.forEach(aplicarForma);
     panelSel(); frases();
   }
 
@@ -1016,9 +1024,9 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       setRot(f, Math.atan2(o.x - f.x, o.z - f.z)); this.value = '';
     });
     $('m-quitar').addEventListener('click', function () { if (state.sel != null) quitar(state.sel); });
-    $('v-arriba').addEventListener('click', function () { controls.target.set(0, 0.2, 0); objetivoCam = new THREE.Vector3(0, 22, 0.01); });
+    $('v-arriba').addEventListener('click', function () { controls.target.set(0, 0.2, 0); objetivoCam = new THREE.Vector3(0, 30, 0.01); });
     $('v-acercar').addEventListener('click', encuadrar);
-    $('v-frente').addEventListener('click', function () { controls.target.set(0, 0.9, 0); objetivoCam = new THREE.Vector3(0, 4.5, 11); });
+    $('v-frente').addEventListener('click', function () { controls.target.set(0, 0.9, 0); objetivoCam = new THREE.Vector3(0, 6.5, 15); });
     $('v-miradas').addEventListener('change', function () { state.miradas = this.checked; state.figuras.forEach(aplicarForma); });
     $('v-nombres').addEventListener('change', function () { state.nombres = this.checked; state.figuras.forEach(aplicarForma); });
     $('v-galeria').addEventListener('change', function () { $('m-gal').hidden = !this.checked; });
