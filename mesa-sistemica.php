@@ -219,7 +219,7 @@ body:not(.vista-ter) .solo-ter{display:none!important}body.vista-ter .solo-con{d
   .m-panel{border-left:0;border-top:1px solid var(--borde)}
 }
 
-body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 340px}
+body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
 </style>
 </head><body class="mesa-<?= $modo ?> <?= $esTerapeuta ? 'vista-ter' : 'vista-con' ?>">
 <header class="m-top"><a class="m-marca" href="<?= $esTerapeuta ? '/portal-terapeuta.php' : '/membresia.php' ?>"><img src="/assets/img/logo.png" alt=""><span>Aprender a Vivir Contigo<small>Mesa sistémica 3D</small></span></a>
@@ -242,7 +242,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 340px}
 <?php else: ?>
 <main class="m-editor">
   <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
-    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><button type="button" id="v-acercar">Acercar a las figuras</button><label><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label><input type="checkbox" id="v-nombres" checked> Nombres</label><label><input type="checkbox" id="v-galeria" checked> Personajes</label><label><input type="checkbox" id="v-simples"> Figuras simples</label></div>
+    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><button type="button" id="v-acercar">Acercar a las figuras</button><label class="solo-ter"><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label class="solo-ter"><input type="checkbox" id="v-nombres" checked> Nombres</label><label class="solo-ter"><input type="checkbox" id="v-galeria" checked> Personajes</label><label class="solo-ter"><input type="checkbox" id="v-simples"> Figuras simples</label></div>
     <div class="m-leyenda" style="padding:0 14px 8px;background:#fff"><span><i style="background:#F5C343"></i>Adelante</span><span><i style="background:#5b7fb5"></i>Atrás</span><span><i style="background:#C2607D"></i>Derecha</span><span><i style="background:#5aa469"></i>Izquierda</span></div></section>
   <aside class="m-panel">
     <div class="m-bloque"><label for="m-titulo">Título de la mesa</label><input id="m-titulo" autocomplete="off" maxlength="150" placeholder="Ej.: Mi familia de origen">
@@ -254,7 +254,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 340px}
         <label class="m-fila-chk" id="m-fila-rev"><input type="checkbox" id="m-revelado"><span>Revelar los roles al consultante</span></label></div>
       <div id="m-ficha" class="m-mut solo-ter" hidden style="background:#fff6d9;border-radius:12px;padding:10px 12px;margin-top:8px"></div>
       <p class="m-mut solo-ter" id="m-dueno"></p></div>
-    <div class="m-bloque" id="m-b-roles"><h2>1. Agrega figuras</h2><div id="m-roles" class="m-roles"></div></div>
+    <div class="m-bloque solo-ter" id="m-b-roles"><h2>1. Agrega figuras</h2><div id="m-roles" class="m-roles"></div></div>
     <p class="m-mut" id="m-ciego-aviso" hidden>Cada representante lleva un rol que solo conoce tu terapeuta. Toca una figura y elige a su derecha, en «Personajes», cuál lo representa. Cámbiale el tamaño, acuéstala o gírala como lo sientas.</p>
     <div class="m-bloque" id="m-sel"><h2>2. Figura seleccionada</h2><p class="m-mut" id="m-sel-vacio">Toca una figura en el espacio para editarla.</p>
       <div id="m-sel-form" hidden>
@@ -408,7 +408,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 340px}
     var cs = document.createElement('canvas'); cs.width = 16; cs.height = 256; var gs = cs.getContext('2d'), gr = gs.createLinearGradient(0, 0, 0, 256);
     gr.addColorStop(0, '#cfd9ee'); gr.addColorStop(0.45, '#f1dcd6'); gr.addColorStop(0.75, '#f8e9d0'); gr.addColorStop(1, '#f3e8d6'); gs.fillStyle = gr; gs.fillRect(0, 0, 16, 256);
     scene.background = new THREE.CanvasTexture(cs); scene.fog = new THREE.Fog(0xf3e6d3, 34, 80);
-    camera = new THREE.PerspectiveCamera(45, 1, 0.1, 140); camera.position.set(0, 9, 12.5);
+    camera = new THREE.PerspectiveCamera(45, 1, 0.1, 140); camera.position.set(0, 6.5, 9.5);
     scene.add(new THREE.HemisphereLight(0xfff6e6, 0xcdb998, 0.72));
     var sol = new THREE.DirectionalLight(0xfff1d8, 0.95); sol.position.set(6, 12, 7); sol.castShadow = true;
     sol.shadow.mapSize.set(2048, 2048); sol.shadow.radius = 4; var sc = sol.shadow.camera; sc.left = -12; sc.right = 12; sc.top = 12; sc.bottom = -12; scene.add(sol);
@@ -533,7 +533,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 340px}
     var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false }));
     s.scale.set(3.0, 0.75, 1); s.renderOrder = 10; return s;
   }
-  var FIG = 1.28, haces = {};
+  var FIG = 1.7, haces = {};
   // Contorno suave (estilo caricatura) para que cada personaje se destaque del piso
   function contorno(grp) {
     var lista = []; grp.traverse(function (m) { if (m.isMesh && !m.userData.cont) lista.push(m); });
@@ -574,7 +574,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 340px}
     if (!state.figuras.length || !controls) return;
     var cx = 0, cz = 0; state.figuras.forEach(function (f) { cx += f.x; cz += f.z; }); cx /= state.figuras.length; cz /= state.figuras.length;
     var r = 0; state.figuras.forEach(function (f) { r = Math.max(r, Math.hypot(f.x - cx, f.z - cz)); });
-    var d = Math.max(8, Math.min(20, 6.5 + r * 1.25));
+    var d = Math.max(6, Math.min(20, 5 + r * 1.2));
     controls.target.set(cx, 0.9, cz); objetivoCam = new THREE.Vector3(cx, d * 0.62, cz + d);
   }
   // ---- personaje 3D estilo caricatura ----
@@ -687,7 +687,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 340px}
     if (f.tam == null) f.tam = 1; f.acostado = !!f.acostado; if (!PERS[f.aspecto]) f.aspecto = ASP_DEF[f.rol] || 'neutro';
     if (f.id >= state.sig) state.sig = f.id + 1;
     state.figuras.push(f); construir(f);
-    if (!datos) { marcar(); seleccionar(f.id); }
+    if (!datos) { marcar(); seleccionar(f.id); encuadrar(); }
     return f;
   }
   function quitar(id) {
@@ -1018,7 +1018,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 340px}
     $('m-quitar').addEventListener('click', function () { if (state.sel != null) quitar(state.sel); });
     $('v-arriba').addEventListener('click', function () { controls.target.set(0, 0.2, 0); objetivoCam = new THREE.Vector3(0, 22, 0.01); });
     $('v-acercar').addEventListener('click', encuadrar);
-    $('v-frente').addEventListener('click', function () { controls.target.set(0, 0.9, 0); objetivoCam = new THREE.Vector3(0, 6, 14); });
+    $('v-frente').addEventListener('click', function () { controls.target.set(0, 0.9, 0); objetivoCam = new THREE.Vector3(0, 4.5, 11); });
     $('v-miradas').addEventListener('change', function () { state.miradas = this.checked; state.figuras.forEach(aplicarForma); });
     $('v-nombres').addEventListener('change', function () { state.nombres = this.checked; state.figuras.forEach(aplicarForma); });
     $('v-galeria').addEventListener('change', function () { $('m-gal').hidden = !this.checked; });
@@ -1065,7 +1065,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 340px}
         $('m-titulo').value = j.titulo; $('m-tema').value = j.tema; $('m-cons').value = (j.datos && j.datos.consultante) || ''; $('m-notas').value = (j.datos && j.datos.notas) || ''; $('m-notas-ter').value = (j.datos && j.datos.notas_ter) || ''; $('m-meet').value = (j.datos && j.datos.meet) || ''; actualizaMeet();
         state.ciego = !!j.datos.ciego; state.revelado = !!j.datos.revelado; $('m-ciego').checked = state.ciego; $('m-revelado').checked = state.revelado;
         $('m-fila-rev').hidden = !state.ciego; $('m-ciego-aviso').hidden = !oculto(); $('m-b-roles').hidden = oculto();
-        (j.datos.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); });
+        (j.datos.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); }); setTimeout(encuadrar, 300);
         refrescarEtiquetas();
         if (CFG.esTerapeuta && !j.mio) $('m-email').value = j.dueno_email || '';
         if (j.ficha) { var fx = $('m-ficha'); fx.hidden = false; fx.textContent = ''; var sx = { mujer: 'Mujer', hombre: 'Hombre', otro: 'Otro' };
