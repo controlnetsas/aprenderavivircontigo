@@ -3,6 +3,7 @@
 require_once __DIR__ . '/sesion.php';
 require_once __DIR__ . '/camino-nucleo.php';
 require_once __DIR__ . '/enlaces-evaluacion.php';
+require_once __DIR__ . '/mesa-enlaces.php';
 
 // Acceso: sin sesión -> ingresar y volver aquí; con sesión pero sin rol de terapeuta -> aviso claro.
 if (empty($_SESSION['usuario_id'])) { header('Location: /login.html?next=' . urlencode('/portal-terapeuta.php')); exit; }
@@ -16,6 +17,7 @@ if (!$terapeuta || ($terapeuta['rol'] ?? '') !== 'terapeuta') {
 }
 $pdo = conexionDB();
 prepararBaseEvaluaciones($pdo); // agrega solo las columnas nuevas (sin phpMyAdmin)
+prepararBaseMesaEnlaces($pdo);   // tablas de invitaciones a la mesa
 $tid = (int)$terapeuta['id'];
 
 $VIGENCIAS = ['+24 hours' => '24 horas', '+3 days' => '3 días', '+7 days' => '7 días', '+30 days' => '30 días'];
@@ -63,6 +65,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $_SESSION['flash'] = ['ok', $msg];
       $_SESSION['flash_nuevo'] = ['lnk' => $lnk, 'nombre' => $nom, 'cel' => $cel, 'expira' => $expira, 'tests' => $nombresTests];
     }
+  } elseif ($accion === 'mesa_crear') {
+    $nom = trim($_POST['nombre'] ?? ''); $mail = trim($_POST['correo'] ?? ''); $cel = trim($_POST['celular'] ?? '');
+    $vig = $_POST['vigencia'] ?? '+3 days'; if (!isset($VIGENCIAS[$vig])) $vig = '+3 days';
+    $usos = (int)($_POST['usos'] ?? 1); if (!isset($USOS[$usos])) $usos = 1;
+    if ($mail !== '' && !filter_var($mail, FILTER_VALIDATE_EMAIL)) { $_SESSION['flash'] = ['err', 'El correo no es válido.']; }
+    else {
+      $tok = bin2hex(random_bytes(32)); $expira = ahoraBogota($vig);
+      $pdo->prepare("INSERT INTO enlaces_mesa (terapeuta_usuario_id, token, nombre_destino, correo_destino, celular_destino, expira_en, usos_max) VALUES (?,?,?,?,?,?,?)")
+          ->execute([$tid, $tok, $nom ?: null, $mail ?: null, $cel ?: null, $expira, $usos]);
+      $lnk = SITIO_URL . '/mesa-invitacion.php?t=' . $tok; $primer = $nom !== '' ? explode(' ', $nom)[0] : '';
+      $msg = 'Invitación a la mesa creada: vence ' . textoVence($expira) . '.';
+      if ($mail !== '' && !empty($_POST['enviar_correo'])) {
+        $ok = enviarCorreo($mail, $nom ?: $mail, 'Te invito a tu mesa sistémica — Aprender a Vivir Contigo',
+          '<h2 style="margin-top:0;">Hola' . ($primer ? ', ' . textoSeguro($primer) : '') . '</h2>'
+          . '<p>Te invito a tu <strong>Mesa sistémica 3D</strong>, un espacio para mirar tu sistema familiar de forma visual y acompañada.</p>'
+          . '<ol><li><strong>Entra con el botón</strong> y deja tus datos: nombre, edad, sexo y el tema que quieres trabajar.</li>'
+          . '<li><strong>Confirma tu correo</strong> con el mensaje que te llegará.</li>'
+          . '<li><strong>Entra a tu mesa</strong> y colócate tú y a tu familia.</li></ol>'
+          . botonCorreo($lnk, 'Registrarme y entrar a mi mesa')
+          . '<p style="font-size:13px;color:#6b6480">Este enlace es personal y vence el ' . date('d/m/Y \a \l\a\s H:i', strtotime($expira)) . '.</p>');
+        $msg .= $ok ? ' Correo enviado a ' . $mail . '.' : ' No se pudo enviar el correo: envía el enlace por WhatsApp.';
+      }
+      $_SESSION['flash'] = ['ok', $msg];
+      $_SESSION['flash_mesa'] = ['lnk' => $lnk, 'nombre' => $nom, 'cel' => $cel, 'expira' => $expira];
+    }
+  } elseif ($accion === 'mesa_revocar') {
+    $idRev = (int)($_POST['id'] ?? 0);
+    $pdo->prepare("UPDATE enlaces_mesa SET activo = 0 WHERE id = ?")->execute([$idRev]);
+    try { $pdo->prepare("DELETE FROM enlaces_mesa WHERE id = ? AND usos = 0")->execute([$idRev]); } catch (Throwable $e) { error_log('borrar enlace mesa: ' . $e->getMessage()); }
+    $_SESSION['flash'] = ['ok', 'Invitación desactivada: ya no funciona.'];
   } elseif ($accion === 'revocar') {
     $idRev = (int)($_POST['id'] ?? 0);
     // Se desactiva y desaparece de la lista; si nadie lo usó, se borra del todo.
@@ -76,13 +108,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   }
   header('Location: /portal-terapeuta.php'); exit;
 }
-$flash = $_SESSION['flash'] ?? null; $nuevo = $_SESSION['flash_nuevo'] ?? null;
-unset($_SESSION['flash'], $_SESSION['flash_nuevo']);
+$flash = $_SESSION['flash'] ?? null; $nuevo = $_SESSION['flash_nuevo'] ?? null; $nuevoMesa = $_SESSION['flash_mesa'] ?? null;
+unset($_SESSION['flash'], $_SESSION['flash_nuevo'], $_SESSION['flash_mesa']);
 
 // Enlaces recientes
 try { $pdo->exec("DELETE FROM enlaces_evaluacion WHERE activo = 0 AND usos = 0"); } catch (Throwable $e) { error_log('limpiar enlaces: ' . $e->getMessage()); } // limpia los desactivados de antes
 $q = $pdo->prepare("SELECT * FROM enlaces_evaluacion WHERE activo = 1 ORDER BY id DESC LIMIT 30");
 $q->execute(); $enlaces = $q->fetchAll(PDO::FETCH_ASSOC);
+
+// Invitaciones a la mesa y consultantes que ya dejaron su ficha
+$enlacesMesa = []; $fichasMesa = [];
+try {
+  $enlacesMesa = $pdo->query("SELECT * FROM enlaces_mesa WHERE activo = 1 ORDER BY id DESC LIMIT 30")->fetchAll(PDO::FETCH_ASSOC);
+  $fichasMesa = $pdo->query("SELECT f.*, u.email, u.telefono, u.email_verificado FROM fichas_mesa f JOIN usuarios u ON u.id = f.usuario_id ORDER BY f.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) { error_log('portal mesa: ' . $e->getMessage()); }
 
 // Evaluaciones
 $l = $pdo->prepare("SELECT e.id, e.estado, e.creado_en, e.completada_en, u.nombre, u.email, u.telefono, u.email_verificado, u.fecha_vencimiento
@@ -142,6 +181,76 @@ paginaInicio('Portal del terapeuta');
   </p>
 </div>
 <?php endif; ?>
+
+<?php if ($nuevoMesa): $txtM = ($nuevoMesa['nombre'] ? 'Hola ' . explode(' ', $nuevoMesa['nombre'])[0] . ', ' : 'Hola, ') . "soy Carlos de Aprender a Vivir Contigo. Te invito a tu mesa sistémica 3D. Entra a este enlace personal, deja tus datos y confirma tu correo. El enlace vence el " . date('d/m/Y H:i', strtotime($nuevoMesa['expira'])) . ":\n" . $nuevoMesa['lnk']; ?>
+<div class="card" style="margin-bottom:16px;border:2px solid #F5C343;background:#fffbea">
+  <h2 style="margin-top:0">Tu invitación a la mesa está lista</h2>
+  <input class="campo" id="nuevo-enlace-mesa" readonly value="<?= h($nuevoMesa['lnk']) ?>" onclick="this.select()">
+  <p class="fila" style="margin-top:10px">
+    <button class="btn btn-outline-dark" type="button" onclick="navigator.clipboard.writeText(document.getElementById('nuevo-enlace-mesa').value);this.textContent='¡Copiado!'">Copiar enlace</button>
+    <a class="btn btn-primary" target="_blank" rel="noopener" href="<?= h($nuevoMesa['cel'] ? linkWhatsApp($nuevoMesa['cel'], $txtM) : 'https://wa.me/?text=' . rawurlencode($txtM)) ?>">Enviar por WhatsApp</a>
+  </p>
+</div>
+<?php endif; ?>
+
+<div class="card" style="margin-bottom:16px">
+  <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+    <div style="flex:1;min-width:230px"><h2 style="margin:0 0 4px">Mesa sistémica 3D</h2>
+      <span class="mut">Coloca figuras, oriéntalas y guarda la constelación. Aquí ves también las mesas de tus consultantes.</span></div>
+    <a class="btn btn-primary" href="/mesa-sistemica.php">Entrar a la mesa sistémica</a>
+  </div>
+  <h3 style="margin:20px 0 4px">Invitar a un consultante a la mesa</h3>
+  <p class="mut" style="margin-top:0">Genera un enlace temporal. La persona se registra con su correo y deja nombre, edad, sexo y tema a consultar; luego entra a su mesa.</p>
+  <form method="post">
+    <input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_crear">
+    <div class="fila">
+      <div style="flex:1;min-width:180px"><label class="etq" for="m-nom">Nombre (opcional)</label><input class="campo" id="m-nom" name="nombre" maxlength="150"></div>
+      <div style="flex:1;min-width:200px"><label class="etq" for="m-mail">Correo (opcional)</label><input class="campo" id="m-mail" name="correo" type="email" maxlength="190"></div>
+      <div style="flex:1;min-width:160px"><label class="etq" for="m-cel">Celular (opcional)</label><input class="campo" id="m-cel" name="celular" type="tel" maxlength="30"></div>
+    </div>
+    <div class="fila" style="margin-top:8px">
+      <div style="flex:1;min-width:180px"><label class="etq" for="m-vig">El enlace vence en</label>
+        <select class="campo" id="m-vig" name="vigencia"><?php foreach ($VIGENCIAS as $v => $t): ?><option value="<?= h($v) ?>"<?= $v === '+3 days' ? ' selected' : '' ?>><?= h($t) ?></option><?php endforeach; ?></select></div>
+      <div style="flex:1;min-width:180px"><label class="etq" for="m-usos">Lo puede usar</label>
+        <select class="campo" id="m-usos" name="usos"><?php foreach ($USOS as $v => $t): ?><option value="<?= $v ?>"><?= h($t) ?></option><?php endforeach; ?></select></div>
+    </div>
+    <label style="display:flex;gap:10px;margin:12px 0;align-items:center"><input type="checkbox" name="enviar_correo" value="1" checked> <span>Enviar también por correo (si escribí un correo)</span></label>
+    <button class="btn btn-primary" type="submit">Crear invitación a la mesa</button>
+  </form>
+  <?php if ($enlacesMesa): ?>
+  <h3 style="margin:22px 0 6px">Invitaciones enviadas</h3>
+  <div style="overflow-x:auto"><table class="tabla" style="min-width:520px">
+    <tr><th>Para</th><th>Estado</th><th>Vence</th><th>Usos</th><th></th></tr>
+    <?php foreach ($enlacesMesa as $e): $st = estadoEnlace($e); $lk = SITIO_URL . '/mesa-invitacion.php?t=' . $e['token']; ?>
+    <tr>
+      <td><?= $e['nombre_destino'] || $e['correo_destino'] ? '<strong>' . h($e['nombre_destino'] ?: $e['correo_destino']) . '</strong>' : '<span class="mut">Sin destinatario</span>' ?><br><span class="mut" style="font-size:13px">Creada <?= h(date('d/m H:i', strtotime($e['creado_en']))) ?></span></td>
+      <td><span class="est e-<?= h($st) ?>"><?= h(ucfirst($st)) ?></span></td>
+      <td class="mut"><?= h(textoVence($e['expira_en'])) ?></td>
+      <td class="mut"><?= (int)$e['usos'] ?> / <?= (int)$e['usos_max'] ?></td>
+      <td><?php if ($st === 'activo'): ?>
+        <button class="btn btn-outline-dark" type="button" onclick="navigator.clipboard.writeText('<?= h($lk) ?>');this.textContent='¡Copiado!'">Copiar</button>
+        <a class="btn btn-outline-dark" target="_blank" rel="noopener" href="https://wa.me/?text=<?= rawurlencode("Hola, soy Carlos de Aprender a Vivir Contigo. Te invito a tu mesa sistémica 3D. Entra a este enlace personal:\n" . $lk) ?>">WhatsApp</a>
+        <form method="post" style="display:inline" onsubmit="return confirm('Esta invitación dejará de funcionar. ¿Desactivarla?')"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_revocar"><input type="hidden" name="id" value="<?= (int)$e['id'] ?>"><button class="btn btn-outline-dark" type="submit">Desactivar</button></form>
+        <?php endif; ?></td>
+    </tr>
+    <?php endforeach; ?>
+  </table></div>
+  <?php endif; ?>
+  <?php if ($fichasMesa): ?>
+  <h3 style="margin:22px 0 6px">Consultantes de la mesa</h3>
+  <div style="overflow-x:auto"><table class="tabla" style="min-width:560px">
+    <tr><th>Persona</th><th>Edad · sexo</th><th>Tema a consultar</th><th></th></tr>
+    <?php foreach ($fichasMesa as $f): ?>
+    <tr>
+      <td><strong><?= h($f['nombre']) ?></strong><br><span class="mut"><?= h($f['email']) ?> · <?= h($f['telefono']) ?><?= (int)$f['email_verificado'] !== 1 ? ' · correo sin confirmar' : '' ?></span></td>
+      <td class="mut"><?= (int)$f['edad'] ?: '—' ?> · <?= h(['mujer' => 'Mujer', 'hombre' => 'Hombre', 'otro' => 'Otro'][$f['sexo']] ?? '—') ?></td>
+      <td style="max-width:320px"><?= nl2br(h($f['tema_consulta'])) ?></td>
+      <td><?php if ($f['mesa_id']): ?><a class="btn btn-primary" href="/mesa-sistemica.php?id=<?= (int)$f['mesa_id'] ?>">Abrir su mesa</a><?php endif; ?></td>
+    </tr>
+    <?php endforeach; ?>
+  </table></div>
+  <?php endif; ?>
+</div>
 
 <div class="card" style="margin-bottom:16px">
   <h2 style="margin-top:0">Enviar una evaluación</h2>

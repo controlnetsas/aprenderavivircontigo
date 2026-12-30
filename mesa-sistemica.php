@@ -61,9 +61,11 @@ if (isset($_GET['api'])) {
     $q->execute([(int)($_GET['id'] ?? 0)]); $f = $q->fetch(PDO::FETCH_ASSOC);
     if (!mesaPuede($f, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
     $dd = json_decode($f['datos'], true);
+    $ficha = null;
+    if ($esTerapeuta) { try { $qf = $pdo->prepare("SELECT nombre, edad, sexo, tema_consulta FROM fichas_mesa WHERE usuario_id = ? ORDER BY id DESC LIMIT 1"); $qf->execute([$f['usuario_id']]); $ficha = $qf->fetch(PDO::FETCH_ASSOC) ?: null; } catch (Throwable $e) {} }
     if (!$esTerapeuta) $dd = mesaOcultarRoles($dd);
     mesaJson(['id' => (int)$f['id'], 'titulo' => $f['titulo'], 'tema' => $f['tema'], 'dueno' => $f['dueno'], 'mio' => (int)$f['usuario_id'] === (int)$usuario['id'],
-              'dueno_email' => $esTerapeuta ? $f['dueno_email'] : null, 'datos' => $dd]);
+              'dueno_email' => $esTerapeuta ? $f['dueno_email'] : null, 'ficha' => $ficha, 'datos' => $dd]);
   }
   if ($_SERVER['REQUEST_METHOD'] !== 'POST') mesaJson(['error' => 'Método no permitido'], 405);
   $enviado = $_SERVER['HTTP_X_CSRF'] ?? '';
@@ -234,6 +236,7 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
         <label for="m-email">Correo del consultante</label><input id="m-email" type="email" autocomplete="off" maxlength="120" placeholder="Para que la mesa le aparezca en su cuenta">
         <label class="m-fila-chk"><input type="checkbox" id="m-ciego"><span><b>Representantes a ciegas.</b> El consultante no ve los roles: solo «Representante 1, 2…» y elige qué personaje representa a cada uno.</span></label>
         <label class="m-fila-chk" id="m-fila-rev"><input type="checkbox" id="m-revelado"><span>Revelar los roles al consultante</span></label></div>
+      <div id="m-ficha" class="m-mut" hidden style="background:#fff6d9;border-radius:12px;padding:10px 12px;margin-top:8px"></div>
       <p class="m-mut" id="m-dueno"></p></div>
     <div class="m-bloque" id="m-b-roles"><h2>1. Agrega figuras</h2><div id="m-roles" class="m-roles"></div></div>
     <p class="m-mut" id="m-ciego-aviso" hidden>Cada representante lleva un rol que solo conoce tu terapeuta. Toca una figura y elige a su derecha, en «Personajes», cuál lo representa. Cámbiale el tamaño, acuéstala o gírala como lo sientas.</p>
@@ -933,6 +936,8 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
         (j.datos.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); });
         refrescarEtiquetas();
         if (CFG.esTerapeuta && !j.mio) $('m-email').value = j.dueno_email || '';
+        if (j.ficha) { var fx = $('m-ficha'); fx.hidden = false; fx.textContent = ''; var sx = { mujer: 'Mujer', hombre: 'Hombre', otro: 'Otro' };
+          fx.appendChild(el('b', null, 'Datos del consultante: ')); fx.appendChild(document.createTextNode(j.ficha.nombre + ' · ' + (j.ficha.edad || '?') + ' años · ' + (sx[j.ficha.sexo] || '') + ' · Tema: ' + j.ficha.tema_consulta)); }
         $('m-borrar').hidden = false;
         if (CFG.esTerapeuta && j.dueno) $('m-dueno').textContent = 'Mesa de ' + j.dueno + '.';
         state.sucio = false;
