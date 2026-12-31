@@ -7,7 +7,8 @@ require_once __DIR__ . '/camino-nucleo.php';
 
 if (empty($_SESSION['usuario_id'])) {
   if (isset($_GET['api'])) { requiereLoginApi(); }
-  header('Location: /login.html?next=' . urlencode('/mesa-sistemica.php')); exit;
+  $nx = (string)($_SERVER['REQUEST_URI'] ?? ''); if (!preg_match('#^/mesa-sistemica\.php\?id=[0-9]+$#', $nx)) $nx = '/mesa-sistemica.php';
+  header('Location: /login.html?next=' . urlencode($nx)); exit;
 }
 $usuario = usuarioActual();
 $esTerapeuta = $usuario && ($usuario['rol'] ?? '') === 'terapeuta';

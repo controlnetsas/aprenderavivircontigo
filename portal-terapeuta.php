@@ -90,6 +90,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $_SESSION['flash'] = ['ok', $msg];
       $_SESSION['flash_mesa'] = ['lnk' => $lnk, 'nombre' => $nom, 'cel' => $cel, 'expira' => $expira];
     }
+  } elseif ($accion === 'mesa_reenviar') {
+    $fid = (int)($_POST['ficha'] ?? 0);
+    $q = $pdo->prepare("SELECT f.nombre, f.mesa_id, u.id uid, u.email, u.email_verificado, u.token_verificacion FROM fichas_mesa f JOIN usuarios u ON u.id = f.usuario_id WHERE f.id = ?"); $q->execute([$fid]); $fr = $q->fetch(PDO::FETCH_ASSOC);
+    if (!$fr || !$fr['mesa_id']) { $_SESSION['flash'] = ['err', 'No encontré esa mesa.']; }
+    else {
+      $ver = (int)$fr['email_verificado'] === 1; $tk = (string)$fr['token_verificacion'];
+      if (!$ver && $tk === '') { $tk = bin2hex(random_bytes(32)); $pdo->prepare("UPDATE usuarios SET token_verificacion = ? WHERE id = ?")->execute([$tk, $fr['uid']]); }
+      $lnk = $ver ? SITIO_URL . '/mesa-sistemica.php?id=' . (int)$fr['mesa_id'] : SITIO_URL . '/confirmar-correo.php?token=' . $tk;
+      $pr = textoSeguro(explode(' ', trim($fr['nombre']))[0]);
+      $ok = enviarCorreo($fr['email'], $fr['nombre'], 'Tu mesa sistémica 3D está lista — Aprender a Vivir Contigo',
+        '<h2 style="margin-top:0;">Hola, ' . $pr . '</h2>'
+        . '<p>Tu <strong>Mesa sistémica 3D</strong> ya está lista. ' . ($ver ? 'Entra con el botón; al llegar esperarás un momento en la sala de espera hasta que tu terapeuta te admita.' : 'Primero confirma tu correo con el botón; después verás el enlace para entrar a tu mesa.') . '</p>'
+        . botonCorreo($lnk, $ver ? 'Entrar a mi mesa 3D' : 'Confirmar mi correo y entrar')
+        . '<p style="font-size:13px;color:#6b6480">Es un ejercicio complementario y no reemplaza un acompañamiento terapéutico.</p>');
+      $_SESSION['flash'] = $ok ? ['ok', 'Enlace reenviado por correo a ' . $fr['email'] . '.'] : ['err', 'No se pudo enviar el correo. Usa el botón de WhatsApp.'];
+    }
+    header('Location: /portal-terapeuta.php'); exit;
   } elseif ($accion === 'mesa_revocar') {
     $idRev = (int)($_POST['id'] ?? 0);
     $pdo->prepare("UPDATE enlaces_mesa SET activo = 0 WHERE id = ?")->execute([$idRev]);
@@ -120,7 +137,7 @@ $q->execute(); $enlaces = $q->fetchAll(PDO::FETCH_ASSOC);
 $enlacesMesa = []; $fichasMesa = [];
 try {
   $enlacesMesa = $pdo->query("SELECT * FROM enlaces_mesa WHERE activo = 1 ORDER BY id DESC LIMIT 30")->fetchAll(PDO::FETCH_ASSOC);
-  $fichasMesa = $pdo->query("SELECT f.*, u.email, u.telefono, u.email_verificado FROM fichas_mesa f JOIN usuarios u ON u.id = f.usuario_id ORDER BY f.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
+  $fichasMesa = $pdo->query("SELECT f.*, u.email, u.telefono, u.email_verificado, u.token_verificacion FROM fichas_mesa f JOIN usuarios u ON u.id = f.usuario_id ORDER BY f.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
   // cada invitación usada → su ficha, su mesa y si el consultante está esperando en la sala
   $fichaPorEnlace = []; $salaMesa = [];
   foreach ($fichasMesa as $fx) if (!empty($fx['enlace_id']) && empty($fichaPorEnlace[$fx['enlace_id']])) $fichaPorEnlace[$fx['enlace_id']] = $fx;
@@ -165,6 +182,27 @@ paginaInicio('Portal del terapeuta');
   <p>Hola, <?= h(primerNombre($terapeuta['nombre'])) ?>. Aquí envías evaluaciones y revisas lo que llega.
      <a href="/cambiar-clave.php">Cambiar contraseña</a> · <a href="/membresia.php">Mi cuenta</a> · <a href="/mesa-sistemica.php">Mesa sistémica 3D</a> · <a href="/usuarios-admin.php">Usuarios registrados</a></p>
 </div>
+
+<?php
+// Solicitudes: mesas que los consultantes crearon y el terapeuta aún no ha abierto
+$mesasNuevas = [];
+try {
+  $pdo->exec("CREATE TABLE IF NOT EXISTS mesa_vistas (mesa_id INT NOT NULL PRIMARY KEY, visto_en DATETIME NULL) CHARACTER SET utf8mb4");
+  $mesasNuevas = $pdo->query("SELECT c.id, c.titulo, c.tema, c.actualizado_en, u.nombre, u.email FROM constelaciones c JOIN usuarios u ON u.id = c.usuario_id
+    LEFT JOIN mesa_vistas v ON v.mesa_id = c.id WHERE v.mesa_id IS NULL AND (u.rol IS NULL OR u.rol <> 'terapeuta') ORDER BY c.id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) { $mesasNuevas = []; }
+if ($mesasNuevas): ?>
+<div style="background:#fff3cf;border:2px solid #F5C343;border-radius:16px;padding:16px 18px;margin:0 0 18px">
+  <strong style="font-size:1.05rem">🔔 <?= count($mesasNuevas) ?> mesa<?= count($mesasNuevas) === 1 ? '' : 's' ?> nueva<?= count($mesasNuevas) === 1 ? '' : 's' ?> de consultantes</strong>
+  <p class="mut" style="margin:4px 0 8px">Tus consultantes crearon estas mesas y esperan que las abras.</p>
+  <?php foreach ($mesasNuevas as $mn): ?>
+  <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#fff;border-radius:12px;padding:10px 14px;margin-top:8px">
+    <span><strong><?= h($mn['nombre']) ?></strong> · <?= h($mn['titulo']) ?><br><span class="mut" style="font-size:13px"><?= h($mn['email']) ?> · <?= h(date('d/m H:i', strtotime($mn['actualizado_en']))) ?></span></span>
+    <a class="btn btn-primary" href="/mesa-sistemica.php?id=<?= (int)$mn['id'] ?>">Abrir mesa</a>
+  </div>
+  <?php endforeach; ?>
+</div>
+<?php endif; ?>
 
 <div class="stats">
   <div class="stat" style="background:#fff3f6"><b><?= $tot ?></b><span>Evaluaciones</span></div>
@@ -250,10 +288,16 @@ paginaInicio('Portal del terapeuta');
     <tr><th>Persona</th><th>Edad · sexo</th><th>Tema a consultar</th><th></th></tr>
     <?php foreach ($fichasMesa as $f): ?>
     <tr>
-      <td><strong><?= h($f['nombre']) ?></strong><br><span class="mut"><?= h($f['email']) ?> · <?= h($f['telefono']) ?><?= (int)$f['email_verificado'] !== 1 ? ' · correo sin confirmar' : '' ?></span></td>
+      <td><strong><?= h($f['nombre']) ?></strong><br><span class="mut"><?= h($f['email']) ?> · <?= h($f['telefono']) ?></span><br><?php if ((int)$f['email_verificado'] === 1): ?><span class="est e-activo">✔ Registrado · correo confirmado</span><?php else: ?><span class="est" style="background:#fff3cf;color:#8a6200">⏳ Registrado · correo sin confirmar</span><?php endif; ?></td>
       <td class="mut"><?= (int)$f['edad'] ?: '—' ?> · <?= h(['mujer' => 'Mujer', 'hombre' => 'Hombre', 'otro' => 'Otro'][$f['sexo']] ?? '—') ?></td>
       <td style="max-width:320px"><?= nl2br(h($f['tema_consulta'])) ?></td>
-      <td><?php if ($f['mesa_id']): ?><a class="btn btn-primary" href="/mesa-sistemica.php?id=<?= (int)$f['mesa_id'] ?>">Abrir su mesa</a><?php endif; ?></td>
+      <td><?php if ($f['mesa_id']): $ver = (int)$f['email_verificado'] === 1; $dg = preg_replace('/\D+/', '', (string)$f['telefono']); if (strlen($dg) === 10 && $dg[0] === '3') $dg = '57' . $dg;
+        $lkM = $ver ? SITIO_URL . '/mesa-sistemica.php?id=' . (int)$f['mesa_id'] : SITIO_URL . '/confirmar-correo.php?token=' . $f['token_verificacion'];
+        $txM = 'Hola ' . explode(' ', trim($f['nombre']))[0] . ', tu mesa sistémica 3D está lista. ' . ($ver ? 'Entra aquí: ' : 'Primero confirma tu correo aquí: ') . $lkM; ?>
+        <a class="btn btn-primary" href="/mesa-sistemica.php?id=<?= (int)$f['mesa_id'] ?>">Abrir su mesa</a>
+        <?php if ($dg || !$ver): ?><a class="btn btn-outline-dark" target="_blank" rel="noopener" href="https://wa.me/<?= h($dg) ?>?text=<?= rawurlencode($txM) ?>">Reenviar por WhatsApp</a><?php endif; ?>
+        <form method="post" style="display:inline"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_reenviar"><input type="hidden" name="ficha" value="<?= (int)$f['id'] ?>"><button class="btn btn-outline-dark" type="submit">Reenviar por correo</button></form>
+      <?php endif; ?></td>
     </tr>
     <?php endforeach; ?>
   </table></div>
