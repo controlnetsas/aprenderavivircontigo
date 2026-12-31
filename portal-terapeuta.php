@@ -179,6 +179,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $_SESSION['flash'] = $ok ? ['ok', 'Enlace reenviado por correo a ' . $fr['email'] . '.'] : ['err', 'No se pudo enviar el correo. Usa el botón de WhatsApp.'];
     }
     header('Location: /portal-terapeuta.php'); exit;
+  } elseif ($accion === 'reenviar_invitacion') {
+    // Reenvía por correo la invitación (evaluación o mesa) a quien aún no se registra
+    $tipo = $_POST['tipo'] === 'mesa' ? 'mesa' : 'eval'; $idE = (int)($_POST['id'] ?? 0);
+    $q = $pdo->prepare("SELECT * FROM " . ($tipo === 'mesa' ? 'enlaces_mesa' : 'enlaces_evaluacion') . " WHERE id = ? AND activo = 1"); $q->execute([$idE]); $en = $q->fetch(PDO::FETCH_ASSOC);
+    $nuevoCorreo = trim($_POST['correo'] ?? '');
+    if ($en && $nuevoCorreo !== '') {
+      if (!filter_var($nuevoCorreo, FILTER_VALIDATE_EMAIL)) { $en = null; $_SESSION['flash'] = ['err', 'El correo no es válido.']; header('Location: /portal-terapeuta.php'); exit; }
+      $pdo->prepare("UPDATE " . ($tipo === 'mesa' ? 'enlaces_mesa' : 'enlaces_evaluacion') . " SET correo_destino = ? WHERE id = ?")->execute([$nuevoCorreo, $idE]);
+      $en['correo_destino'] = $nuevoCorreo;
+    }
+    if (!$en || empty($en['correo_destino'])) { $_SESSION['flash'] = ['err', 'Esa invitación no tiene correo guardado. Escribe un correo para enviarla.']; }
+    elseif (estadoEnlace($en) !== 'activo') { $_SESSION['flash'] = ['err', 'La invitación ya venció o se usó: crea una nueva.']; }
+    else {
+      $nom = (string)$en['nombre_destino']; $primer = $nom !== '' ? explode(' ', $nom)[0] : '';
+      $venc = '<p style="font-size:13px;color:#6b6480">Este enlace es personal y vence el ' . date('d/m/Y \a \l\a\s H:i', strtotime($en['expira_en'])) . '.</p>';
+      if ($tipo === 'mesa') {
+        $lnk = SITIO_URL . '/mesa-invitacion.php?t=' . $en['token']; $asu = 'Te invito a tu mesa sistémica — Aprender a Vivir Contigo';
+        $cu = '<p>Te invito a tu <strong>Mesa sistémica 3D</strong>, un espacio para mirar tu sistema familiar de forma visual y acompañada.</p>'
+          . '<ol><li><strong>Regístrate</strong> con el botón: nombre, edad, sexo, el tema que quieres trabajar, tu correo y una contraseña.</li>'
+          . '<li><strong>Confirma tu correo</strong> con el mensaje que te llegará enseguida (si no lo ves, revisa spam o promociones).</li>'
+          . '<li><strong>Entra a tu mesa:</strong> esperarás un momento en la sala de espera hasta que yo te admita.</li></ol>'
+          . mesaTextoObjetivo() . botonCorreo($lnk, 'Registrarme y entrar a mi mesa');
+      } else {
+        $lnk = SITIO_URL . '/bienvenida.php?t=' . $en['token']; $asu = 'Tu evaluación inicial — Aprender a Vivir Contigo';
+        $nt = implode(', ', array_map(fn($k) => partesEvaluacionCatalogo()[$k], partesDeEvaluacion($en)));
+        $cu = '<p>Entra con el botón: ahí te doy la bienvenida y te cuento cómo será el proceso. Para prepararlo, necesito que completes tu evaluación inicial:</p>'
+          . '<ol><li><strong>Crea tu cuenta</strong> (nombre completo, correo, celular y contraseña).</li>'
+          . '<li><strong>Confirma tu correo</strong> con el mensaje que te llegará.</li>'
+          . '<li><strong>Llena tu ficha</strong> y <strong>haz tus tests</strong>: ' . textoSeguro($nt) . '.</li></ol>'
+          . botonCorreo($lnk, 'Leer mi bienvenida y empezar');
+      }
+      $ok = enviarCorreo($en['correo_destino'], $nom ?: $en['correo_destino'], $asu, '<h2 style="margin-top:0;">Hola' . ($primer ? ', ' . textoSeguro($primer) : '') . '</h2>' . $cu . $venc);
+      $_SESSION['flash'] = $ok ? ['ok', 'Correo reenviado a ' . $en['correo_destino'] . '.'] : ['err', 'No se pudo enviar el correo. Usa WhatsApp o copia el enlace.'];
+    }
+  } elseif ($accion === 'reenviar_confirmacion') {
+    // Reenvía el correo de confirmación a alguien que ya se registró pero no confirmó
+    $uid = (int)($_POST['uid'] ?? 0);
+    $q = $pdo->prepare("SELECT id, nombre, email, email_verificado, token_verificacion FROM usuarios WHERE id = ?"); $q->execute([$uid]); $u = $q->fetch(PDO::FETCH_ASSOC);
+    if (!$u) { $_SESSION['flash'] = ['err', 'No encontré a esa persona.']; }
+    elseif ((int)$u['email_verificado'] === 1) { $_SESSION['flash'] = ['ok', 'Esa persona ya confirmó su correo.']; }
+    else {
+      $tk = (string)$u['token_verificacion'];
+      if ($tk === '') { $tk = bin2hex(random_bytes(32)); $pdo->prepare("UPDATE usuarios SET token_verificacion = ? WHERE id = ?")->execute([$tk, $u['id']]); }
+      $pr = textoSeguro(explode(' ', trim($u['nombre']))[0]);
+      $ok = enviarCorreo($u['email'], $u['nombre'], 'Confirma tu correo — Aprender a Vivir Contigo',
+        '<h2 style="margin-top:0;">Hola, ' . $pr . '</h2>'
+        . '<p>Ya recibimos tu registro. Falta un último paso para activar tu acceso: confirmar que este correo es tuyo. Pulsa el botón.</p>'
+        . botonCorreo(SITIO_URL . '/confirmar-correo.php?token=' . $tk, 'Confirmar mi correo')
+        . '<p style="font-size:13px;color:#6b6480">Si no lo ves en tu bandeja, revisa spam o promociones.</p>');
+      $_SESSION['flash'] = $ok ? ['ok', 'Correo de confirmación reenviado a ' . $u['email'] . '.'] : ['err', 'No se pudo enviar el correo.'];
+    }
   } elseif ($accion === 'mesa_revocar') {
     $idRev = (int)($_POST['id'] ?? 0);
     $pdo->prepare("UPDATE enlaces_mesa SET activo = 0 WHERE id = ?")->execute([$idRev]);
@@ -217,7 +268,7 @@ try {
 } catch (Throwable $e) { error_log('portal mesa: ' . $e->getMessage()); }
 
 // Evaluaciones
-$l = $pdo->prepare("SELECT e.id, e.estado, e.creado_en, e.completada_en, u.nombre, u.email, u.telefono, u.email_verificado, u.fecha_vencimiento
+$l = $pdo->prepare("SELECT e.id, e.estado, e.creado_en, e.completada_en, u.id uid, u.nombre, u.email, u.telefono, u.email_verificado, u.fecha_vencimiento
                     FROM evaluaciones e JOIN usuarios u ON u.id = e.usuario_id ORDER BY e.id DESC LIMIT 200");
 $l->execute(); $lista = $l->fetchAll(PDO::FETCH_ASSOC);
 $tot = count($lista); $comp = 0; $curso = 0; $sinConf = 0;
@@ -389,6 +440,7 @@ if ($mesasNuevas): ?>
       <?php if ($st === 'activo'): ?>
         <button class="btn btn-outline-dark" type="button" onclick="navigator.clipboard.writeText('<?= h($lk) ?>');this.textContent='¡Copiado!'">Copiar</button>
         <a class="btn btn-outline-dark" target="_blank" rel="noopener" href="https://wa.me/?text=<?= rawurlencode("Hola, soy Carlos de Aprender a Vivir Contigo. Te invito a tu mesa sistémica 3D. Entra a este enlace personal:\n" . $lk) ?>">WhatsApp</a>
+        <?php if (!empty($e['correo_destino'])): ?><form method="post" style="display:inline"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="reenviar_invitacion"><input type="hidden" name="tipo" value="mesa"><input type="hidden" name="id" value="<?= (int)$e['id'] ?>"><button class="btn btn-outline-dark" type="submit">Reenviar correo</button></form><?php else: ?><form method="post" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="reenviar_invitacion"><input type="hidden" name="tipo" value="mesa"><input type="hidden" name="id" value="<?= (int)$e['id'] ?>"><input class="campo" type="email" name="correo" required placeholder="Correo para enviarla" maxlength="190" style="flex:1;min-width:170px"><button class="btn btn-outline-dark" type="submit">Enviar por correo</button></form><?php endif; ?>
         <form method="post" style="display:inline" onsubmit="return confirm('Esta invitación dejará de funcionar. ¿Desactivarla?')"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_revocar"><input type="hidden" name="id" value="<?= (int)$e['id'] ?>"><button class="btn btn-outline-dark" type="submit">Desactivar</button></form>
         <?php endif; ?></td>
     </tr>
@@ -412,7 +464,7 @@ if ($mesasNuevas): ?>
         <?php else: ?><a class="btn btn-outline-dark" href="/mesa-sistemica.php?id=<?= (int)$f['mesa_id'] ?>">Abrir su mesa</a><?php endif; ?>
         <?= $sf === 'admitido' ? '<span class="est e-activo">● En la mesa</span>' : '' ?>
         <?php if ($dg || !$ver): ?><a class="btn btn-outline-dark" target="_blank" rel="noopener" href="https://wa.me/<?= h($dg) ?>?text=<?= rawurlencode($txM) ?>">Reenviar por WhatsApp</a><?php endif; ?>
-        <form method="post" style="display:inline"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_reenviar"><input type="hidden" name="ficha" value="<?= (int)$f['id'] ?>"><button class="btn btn-outline-dark" type="submit">Reenviar por correo</button></form>
+        <form method="post" style="display:inline"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_reenviar"><input type="hidden" name="ficha" value="<?= (int)$f['id'] ?>"><button class="btn btn-outline-dark" type="submit"><?= $ver ? 'Reenviar enlace por correo' : 'Reenviar confirmación de correo' ?></button></form>
       <?php endif; ?></td>
     </tr>
     <?php endforeach; ?>
@@ -433,6 +485,7 @@ if ($mesasNuevas): ?>
       <td class="mut"><?= h(substr((string)($r['completada_en'] ?: $r['creado_en']), 0, 10)) ?></td>
       <td class="mut"><?= !empty($r['fecha_vencimiento']) ? (strtotime($r['fecha_vencimiento']) >= time() ? 'hasta ' : 'terminó ') . h(date('d/m/Y', strtotime($r['fecha_vencimiento']))) : '—' ?></td>
       <td><a class="btn btn-primary" href="/consultante.php?id=<?= (int)$r['id'] ?>">Ver consultante</a>
+        <?php if ((int)$r['email_verificado'] !== 1): ?><form method="post" style="display:inline"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="reenviar_confirmacion"><input type="hidden" name="uid" value="<?= (int)$r['uid'] ?>"><button class="btn btn-outline-dark" type="submit">Reenviar confirmación</button></form><?php endif; ?>
         <?php if ($r['estado'] === 'completada'): ?> <a class="btn btn-outline-dark" href="/informe.php?id=<?= (int)$r['id'] ?>">Informe</a><?php endif; ?></td>
     </tr>
     <?php endforeach; ?>
@@ -457,6 +510,7 @@ if ($mesasNuevas): ?>
         <?php if ($st === 'activo'): $lk = SITIO_URL . '/bienvenida.php?t=' . $e['token']; ?>
           <button class="btn btn-outline-dark" type="button" onclick="navigator.clipboard.writeText('<?= h($lk) ?>');this.textContent='¡Copiado!'">Copiar</button>
           <a class="btn btn-outline-dark" target="_blank" rel="noopener" href="https://wa.me/?text=<?= rawurlencode("Hola, soy Carlos de Aprender a Vivir Contigo. Entra a este enlace personal para tu evaluación inicial:\n" . $lk) ?>">WhatsApp</a>
+          <?php if (!empty($e['correo_destino'])): ?><form method="post" style="display:inline"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="reenviar_invitacion"><input type="hidden" name="tipo" value="eval"><input type="hidden" name="id" value="<?= (int)$e['id'] ?>"><button class="btn btn-outline-dark" type="submit">Reenviar correo</button></form><?php else: ?><form method="post" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="reenviar_invitacion"><input type="hidden" name="tipo" value="eval"><input type="hidden" name="id" value="<?= (int)$e['id'] ?>"><input class="campo" type="email" name="correo" required placeholder="Correo para enviarla" maxlength="190" style="flex:1;min-width:170px"><button class="btn btn-outline-dark" type="submit">Enviar por correo</button></form><?php endif; ?>
           <form method="post" style="display:inline" onsubmit="return confirm('Este enlace dejará de funcionar. ¿Desactivarlo?')">
             <input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="revocar"><input type="hidden" name="id" value="<?= (int)$e['id'] ?>">
             <button class="btn btn-outline-dark" type="submit">Desactivar</button></form>
