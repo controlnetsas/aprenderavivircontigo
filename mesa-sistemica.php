@@ -74,6 +74,9 @@ try {
 // Mesas nuevas de consultantes que el terapeuta aún no ha abierto (aparecen como solicitud en su portal)
 try { $pdo->exec("CREATE TABLE IF NOT EXISTS mesa_vistas (mesa_id INT NOT NULL PRIMARY KEY, visto_en DATETIME NULL) CHARACTER SET utf8mb4"); } catch (Throwable $e) {}
 
+try { $pdo->exec("ALTER TABLE mesa_sala ADD COLUMN vence_en DATETIME NULL"); } catch (Throwable $e) { /* ya existe */ }
+define('MESA_HORAS_SESION', 3); // vigencia de la mesa después de que el terapeuta admite al consultante
+
 // ¿Esta mesa pide admisión del terapeuta (sala de espera)? Si el terapeuta no lo fijó, aplica a mesas de consultantes invitados o con casillas.
 function mesaSalaRequerida($pdo, $fila, $dd) {
   if (is_array($dd) && array_key_exists('sala', $dd)) return (bool)$dd['sala'];
@@ -86,20 +89,25 @@ function mesaSalaRequerida($pdo, $fila, $dd) {
 // Estado de la sala; si es el consultante quien consulta, registra su "latido" (presencia)
 function mesaSala($pdo, $fila, $dd, $esTerapeuta) {
   $req = mesaSalaRequerida($pdo, $fila, $dd); $mid = (int)$fila['id'];
-  $q = $pdo->prepare("SELECT estado, ultimo_latido, solicitud_en FROM mesa_sala WHERE mesa_id = ?"); $q->execute([$mid]); $r = $q->fetch(PDO::FETCH_ASSOC);
+  $q = $pdo->prepare("SELECT estado, ultimo_latido, solicitud_en, vence_en FROM mesa_sala WHERE mesa_id = ?"); $q->execute([$mid]); $r = $q->fetch(PDO::FETCH_ASSOC);
   $ahora = time(); $lat = $r && $r['ultimo_latido'] ? strtotime($r['ultimo_latido']) : 0;
+  $vence = $r && !empty($r['vence_en']) ? strtotime($r['vence_en']) : 0; $vencida = $r && $r['estado'] === 'admitido' && $vence && $vence <= $ahora;
   if (!$esTerapeuta && $req) {
     if (!$r) { $pdo->prepare("INSERT INTO mesa_sala (mesa_id, estado, ultimo_latido, solicitud_en) VALUES (?, 'esperando', NOW(), NOW())")->execute([$mid]); $r = ['estado' => 'esperando']; }
     else {
       $est = $r['estado'];
-      if ($est === 'admitido' && $ahora - $lat > 120) { $est = 'esperando'; $pdo->prepare("UPDATE mesa_sala SET estado = 'esperando', solicitud_en = NOW() WHERE mesa_id = ?")->execute([$mid]); }
+      if ($vencida) { $est = 'esperando'; $pdo->prepare("UPDATE mesa_sala SET estado = 'esperando', solicitud_en = NOW(), vence_en = NULL WHERE mesa_id = ?")->execute([$mid]); }
+      elseif ($est === 'admitido' && $ahora - $lat > 120) { $est = 'esperando'; $pdo->prepare("UPDATE mesa_sala SET estado = 'esperando', solicitud_en = NOW() WHERE mesa_id = ?")->execute([$mid]); }
       elseif ($est === 'esperando' && $ahora - $lat > 60) { $pdo->prepare("UPDATE mesa_sala SET solicitud_en = NOW() WHERE mesa_id = ?")->execute([$mid]); }
       $pdo->prepare("UPDATE mesa_sala SET ultimo_latido = NOW() WHERE mesa_id = ?")->execute([$mid]);
       $r['estado'] = $est; $lat = $ahora;
     }
   }
   $est = $r['estado'] ?? 'ninguno';
-  return ['requerida' => $req, 'estado' => $req ? $est : 'admitido', 'presente' => $lat && ($ahora - $lat) < 15];
+  if (!$esTerapeuta && $vencida) $est = 'esperando';
+  elseif ($esTerapeuta && $vencida) $est = 'vencida';
+  return ['requerida' => $req, 'estado' => $req ? $est : 'admitido', 'presente' => $lat && ($ahora - $lat) < 15,
+          'segundos' => ($req && $est === 'admitido' && $vence > $ahora) ? $vence - $ahora : null, 'vencida' => (bool)$vencida];
 }
 
 function mesaTemas() {
@@ -183,8 +191,9 @@ if (isset($_GET['api'])) {
     if (!$esTerapeuta) mesaJson(['error' => 'Solo el terapeuta'], 403);
     $mid = (int)($in['id'] ?? 0); $dec = (string)($in['decision'] ?? '');
     $est = ['admitir' => 'admitido', 'rechazar' => 'rechazado', 'sacar' => 'rechazado'][$dec] ?? null; if (!$est) mesaJson(['error' => 'Acción no válida'], 400);
-    $u = $pdo->prepare("UPDATE mesa_sala SET estado = ?, decidida_en = NOW() WHERE mesa_id = ?"); $u->execute([$est, $mid]);
-    if (!$u->rowCount()) $pdo->prepare("INSERT INTO mesa_sala (mesa_id, estado, solicitud_en, decidida_en) VALUES (?, ?, NOW(), NOW())")->execute([$mid, $est]);
+    $vence = $est === 'admitido' ? date('Y-m-d H:i:s', time() + MESA_HORAS_SESION * 3600) : null;
+    $u = $pdo->prepare("UPDATE mesa_sala SET estado = ?, decidida_en = NOW(), vence_en = ? WHERE mesa_id = ?"); $u->execute([$est, $vence, $mid]);
+    if (!$u->rowCount()) $pdo->prepare("INSERT INTO mesa_sala (mesa_id, estado, solicitud_en, decidida_en, vence_en) VALUES (?, ?, NOW(), NOW(), ?)")->execute([$mid, $est, $vence]);
     mesaJson(['ok' => true]);
   }
   if ($api === 'sala_pedir') {
@@ -1074,6 +1083,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   }
   function accionCasilla(cid, accion) { api('casilla_accion', { cuerpo: { id: state.id, cid: cid, accion: accion } }).then(leerCasillas).catch(function (e) { mensaje(e.message, true); }); }
   var salaPrev = null;
+  function tiempoTxt(sg) { var h = Math.floor(sg / 3600), m = Math.ceil((sg % 3600) / 60); if (m === 60) { h++; m = 0; } return (h ? h + ' h ' : '') + m + ' min'; }
   function nombreCons() { return ($('m-cons').value || '').trim() || 'El consultante'; }
   function pintarSala(sa) {
     if (!sa) return;
@@ -1081,7 +1091,8 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       var pi = $('m-presencia'), ad = $('m-admision'); if (state.previa || !sa.requerida) { pi.hidden = true; ad.hidden = true; salaPrev = sa.estado; return; }
       var n = nombreCons(); pi.hidden = false; pi.textContent = '';
       var pt = el('span', 'pt'), tx = el('span'); pi.appendChild(pt); pi.appendChild(tx);
-      if (sa.estado === 'admitido' && sa.presente) { pt.className = 'pt on'; tx.textContent = n + ' está en la mesa'; var sc = el('button', '', 'Sacar'); sc.type = 'button'; sc.addEventListener('click', function () { decidirSala('sacar'); }); pi.appendChild(sc); }
+      if (sa.estado === 'vencida') { tx.textContent = 'Sesión vencida (' + n + ')'; var rn = el('button', '', 'Admitir 3 h'); rn.type = 'button'; rn.addEventListener('click', function () { decidirSala('admitir'); }); pi.appendChild(rn); }
+      else if (sa.estado === 'admitido' && sa.presente) { pt.className = 'pt on'; tx.textContent = n + ' está en la mesa' + (sa.segundos ? ' · quedan ' + tiempoTxt(sa.segundos) : ''); var mas = el('button', '', '+3 h'); mas.type = 'button'; mas.title = 'Renovar la vigencia 3 horas'; mas.addEventListener('click', function () { decidirSala('admitir'); }); pi.appendChild(mas); var sc = el('button', '', 'Sacar'); sc.type = 'button'; sc.addEventListener('click', function () { decidirSala('sacar'); }); pi.appendChild(sc); }
       else if (sa.estado === 'esperando' && sa.presente) { pt.className = 'pt es'; tx.textContent = n + ' está en la sala de espera'; }
       else if (sa.estado === 'rechazado') { tx.textContent = 'Entrada rechazada'; var ad2 = el('button', '', 'Admitir'); ad2.type = 'button'; ad2.addEventListener('click', function () { decidirSala('admitir'); }); pi.appendChild(ad2); }
       else tx.textContent = n + ' no está conectado/a';
@@ -1095,11 +1106,12 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       salaPrev = sa.estado; return;
     }
     if (state.previa) return;
-    var ov = $('m-sala'), bloq = sa.requerida && sa.estado !== 'admitido';
+    var tg = $('m-rol-tag'); if (tg) tg.textContent = 'Tu mesa' + (sa.requerida && sa.segundos ? ' · quedan ' + tiempoTxt(sa.segundos) : '');
+    var ov = $('m-sala'), bloq = sa.requerida && sa.estado !== 'admitido'; if (!bloq) state.estuvoDentro = true;
     if (bloq) {
       ov.hidden = false; var rech = sa.estado === 'rechazado';
-      $('sl-t').textContent = rech ? 'Tu terapeuta no pudo admitirte ahora' : 'Sala de espera';
-      $('sl-p').textContent = rech ? 'Puedes volver a pedir la entrada cuando estés listo/a.' : 'Tu terapeuta recibió tu solicitud y te admitirá a la mesa en un momento.' + (state.meetSala ? ' Puedes unirte a la videollamada mientras tanto.' : '');
+      $('sl-t').textContent = rech ? 'Tu terapeuta no pudo admitirte ahora' : ((sa.vencida || state.estuvoDentro) ? 'Tu sesión terminó' : 'Sala de espera');
+      $('sl-p').textContent = rech ? 'Puedes volver a pedir la entrada cuando estés listo/a.' : ((sa.vencida || state.estuvoDentro) ? 'Pasaron las 3 horas de tu sesión. Tu terapeuta puede admitirte de nuevo cuando lo necesiten.' : 'Tu terapeuta recibió tu solicitud y te admitirá a la mesa en un momento.' + (state.meetSala ? ' Puedes unirte a la videollamada mientras tanto.' : ''));
       $('sl-reint').hidden = !rech; var mt = $('sl-meet'); mt.hidden = !(state.meetSala && !rech); if (state.meetSala) mt.href = state.meetSala;
     } else if (!ov.hidden) {
       ov.hidden = true; sonido(); mensaje('Tu terapeuta te admitió a la mesa ✨'); sincronizar(true);
