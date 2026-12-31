@@ -428,9 +428,13 @@ if ($mesasNuevas): ?>
     <?php foreach ($enlacesMesa as $e): $st = estadoEnlace($e); $lk = SITIO_URL . '/mesa-invitacion.php?t=' . $e['token']; ?>
     <tr>
       <td><?= $e['nombre_destino'] || $e['correo_destino'] ? '<strong>' . h($e['nombre_destino'] ?: $e['correo_destino']) . '</strong>' : '<span class="mut">Sin destinatario</span>' ?><br><span class="mut" style="font-size:13px">Creada <?= h(date('d/m H:i', strtotime($e['creado_en']))) ?></span></td>
-      <td><span class="est e-<?= h($st) ?>"><?= h(ucfirst($st)) ?></span></td>
+      <?php $fx0 = $fichaPorEnlace[$e['id']] ?? null; $uso = (int)$e['usos'];
+        if ($st === 'activo') { $etqSt = $uso === 0 ? '⏳ Esperando registro' : 'Activo · ' . $uso . ' registrado(s)'; }
+        elseif ($st === 'usado') { $etqSt = $fx0 ? '✔ Registrado' : 'Usado · cuenta eliminada'; }
+        else { $etqSt = ucfirst($st); } ?>
+      <td><span class="est e-<?= h($st) ?>"><?= h($etqSt) ?></span></td>
       <td class="mut"><?= h(textoVence($e['expira_en'])) ?></td>
-      <td class="mut"><?= (int)$e['usos'] ?> / <?= (int)$e['usos_max'] ?></td>
+      <td class="mut"><?= $uso ?> / <?= (int)$e['usos_max'] ?></td>
       <td><?php $fx = $fichaPorEnlace[$e['id']] ?? null; if ($fx && $fx['mesa_id']): $se = $salaMesa[(int)$fx['mesa_id']] ?? ''; ?>
         <?php if ($se === 'esperando'): ?><div style="margin-bottom:6px"><span class="est" style="background:#fff3cf;color:#8a6200">🚪 En sala de espera</span></div>
         <a class="btn btn-primary" href="/mesa-sistemica.php?id=<?= (int)$fx['mesa_id'] ?>">Entrar a esta mesa y admitir</a>
