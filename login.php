@@ -17,9 +17,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (session_status() === PHP_SESSION_NONE) session_start();
     $_SESSION['usuario_id'] = $usuario['id'];
     $destino = '/membresia.php';
-    // Si venía de un enlace de evaluación, regresa ahí (solo se acepta ese formato exacto).
+    // Si venía de un enlace de evaluación o de invitación a la mesa 3D, regresa ahí (solo se acepta ese formato exacto).
     $next = $_POST['next'] ?? '';
-    if (is_string($next) && (preg_match('#^/evaluacion\.php\?t=[a-f0-9]{64}$#', $next) || $next === '/portal-terapeuta.php')) $destino = $next;
+    if (is_string($next) && (preg_match('#^/evaluacion\.php\?t=[a-f0-9]{64}$#', $next) || preg_match('#^/mesa-invitacion\.php\?t=[a-f0-9]{64}$#', $next) || $next === '/portal-terapeuta.php')) $destino = $next;
     elseif (($usuario['rol'] ?? '') === 'terapeuta') $destino = '/portal-terapeuta.php';
     header('Location: ' . $destino);
     exit;

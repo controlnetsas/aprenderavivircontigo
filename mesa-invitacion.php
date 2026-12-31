@@ -99,7 +99,7 @@ paginaInicio('Invitación a tu mesa sistémica');
   <?php if ($err): ?><div class="mi-err"><?php
     echo $err === 'datos' ? 'Revisa tus datos: nombre y apellido, edad, sexo, el tema a consultar, un celular de al menos 10 dígitos y acepta el uso de tus datos.'
        : ($err === 'clave' ? 'Las contraseñas no coinciden.' : ($err === 'clave8' ? 'La contraseña debe tener al menos 8 caracteres.'
-       : ($err === 'existe' ? 'Ese correo <strong>ya tiene una cuenta</strong>. <a href="/login.html?next=' . h(urlencode('/mesa-invitacion.php?t=' . $token)) . '" style="color:#8a1f1f;font-weight:700;text-decoration:underline">Inicia sesión aquí</a> y vuelve a este enlace.'
+       : ($err === 'existe' ? 'Ese correo <strong>ya tiene una cuenta</strong>. <a href="/login.html?next=' . h(urlencode('/mesa-invitacion.php?t=' . $token)) . '" style="color:#8a1f1f;font-weight:700;text-decoration:underline">Inicia sesión aquí</a> y volverás directo a esta invitación para recibir tu mesa 3D.'
        : 'No pudimos guardar tus datos. Inténtalo de nuevo.'))); ?></div><?php endif; ?>
   <form class="mi-form" method="post" autocomplete="off">
     <input type="hidden" name="t" value="<?= h($token) ?>">
