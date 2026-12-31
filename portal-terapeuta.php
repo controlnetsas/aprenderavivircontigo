@@ -20,6 +20,16 @@ prepararBaseEvaluaciones($pdo); // agrega solo las columnas nuevas (sin phpMyAdm
 prepararBaseMesaEnlaces($pdo);   // tablas de invitaciones a la mesa
 $tid = (int)$terapeuta['id'];
 
+function consultantesEsperando(PDO $pdo): array {
+  $r = [];
+  try {
+    $q = $pdo->query("SELECT f.nombre, f.mesa_id, s.ultimo_latido FROM mesa_sala s JOIN fichas_mesa f ON f.mesa_id = s.mesa_id WHERE s.estado = 'esperando'");
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $x) if ($x['ultimo_latido'] && time() - strtotime($x['ultimo_latido']) < 15) $r[(int)$x['mesa_id']] = ['mesa_id' => (int)$x['mesa_id'], 'nombre' => $x['nombre']];
+  } catch (Throwable $e) {}
+  return array_values($r);
+}
+if (($_GET['esperando'] ?? '') === '1') { header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store'); echo json_encode(consultantesEsperando($pdo)); exit; }
+
 $VIGENCIAS = ['+24 hours' => '24 horas', '+3 days' => '3 días', '+7 days' => '7 días', '+30 days' => '30 días'];
 $USOS = [1 => 'Una persona', 5 => 'Hasta 5 personas', 20 => 'Hasta 20 personas'];
 
@@ -266,6 +276,16 @@ if ($mesasNuevas): ?>
 </div>
 <?php endif; ?>
 
+<?php $esperando = consultantesEsperando($pdo); ?>
+<div id="banner-sala" style="margin-bottom:16px<?= $esperando ? '' : ';display:none' ?>">
+<?php foreach ($esperando as $w): ?>
+  <div class="card" style="border:2px solid #F5C343;background:#fffbea;display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:8px">
+    <div><span style="font-size:1.4rem">🚪</span> <strong><?= h($w['nombre']) ?></strong> está en la sala de espera, pidiendo ingresar a su mesa.</div>
+    <a class="btn btn-primary" href="/mesa-sistemica.php?id=<?= (int)$w['mesa_id'] ?>">Entrar a su mesa y admitirlo</a>
+  </div>
+<?php endforeach; ?>
+</div>
+
 <div class="stats">
   <div class="stat" style="background:#fff3f6"><b><?= $tot ?></b><span>Evaluaciones</span></div>
   <div class="stat" style="background:#dff5e5"><b><?= $comp ?></b><span>Completadas</span></div>
@@ -361,7 +381,9 @@ if ($mesasNuevas): ?>
       <td class="mut"><?= h(textoVence($e['expira_en'])) ?></td>
       <td class="mut"><?= (int)$e['usos'] ?> / <?= (int)$e['usos_max'] ?></td>
       <td><?php $fx = $fichaPorEnlace[$e['id']] ?? null; if ($fx && $fx['mesa_id']): $se = $salaMesa[(int)$fx['mesa_id']] ?? ''; ?>
-        <a class="btn btn-primary" href="/mesa-sistemica.php?id=<?= (int)$fx['mesa_id'] ?>">Entrar a la mesa 3D</a>
+        <?php if ($se === 'esperando'): ?><div style="margin-bottom:6px"><span class="est" style="background:#fff3cf;color:#8a6200">🚪 En sala de espera</span></div>
+        <a class="btn btn-primary" href="/mesa-sistemica.php?id=<?= (int)$fx['mesa_id'] ?>">Entrar a esta mesa y admitir</a>
+        <?php else: ?><a class="btn btn-outline-dark" href="/mesa-sistemica.php?id=<?= (int)$fx['mesa_id'] ?>">Abrir su mesa</a><?php endif; ?>
         <div class="mut" style="font-size:13px;margin-top:4px"><?= h($fx['nombre']) ?> se registró<?= $se === 'esperando' ? ' · <strong style="color:#b07d00">🚪 esperando admisión</strong>' : ($se === 'admitido' ? ' · <strong style="color:#2a9d5b">● en la mesa</strong>' : '') ?></div>
       <?php elseif ($st === 'activo'): ?><div class="mut" style="font-size:13px;margin-bottom:4px">La mesa se crea cuando se registre.</div><?php endif; ?>
       <?php if ($st === 'activo'): ?>
@@ -385,7 +407,10 @@ if ($mesasNuevas): ?>
       <td><?php if ($f['mesa_id']): $ver = (int)$f['email_verificado'] === 1; $dg = preg_replace('/\D+/', '', (string)$f['telefono']); if (strlen($dg) === 10 && $dg[0] === '3') $dg = '57' . $dg;
         $lkM = $ver ? SITIO_URL . '/mesa-sistemica.php?id=' . (int)$f['mesa_id'] : SITIO_URL . '/confirmar-correo.php?token=' . $f['token_verificacion'];
         $txM = 'Hola ' . explode(' ', trim($f['nombre']))[0] . ', tu mesa sistémica 3D está lista. ' . ($ver ? 'Entra aquí: ' : 'Primero confirma tu correo aquí: ') . $lkM; ?>
-        <a class="btn btn-primary" href="/mesa-sistemica.php?id=<?= (int)$f['mesa_id'] ?>">Abrir su mesa</a>
+        <?php $sf = $salaMesa[(int)$f['mesa_id']] ?? ''; if ($sf === 'esperando'): ?><div style="margin-bottom:6px"><span class="est" style="background:#fff3cf;color:#8a6200">🚪 En sala de espera</span></div>
+        <a class="btn btn-primary" href="/mesa-sistemica.php?id=<?= (int)$f['mesa_id'] ?>">Entrar a esta mesa y admitir</a>
+        <?php else: ?><a class="btn btn-outline-dark" href="/mesa-sistemica.php?id=<?= (int)$f['mesa_id'] ?>">Abrir su mesa</a><?php endif; ?>
+        <?= $sf === 'admitido' ? '<span class="est e-activo">● En la mesa</span>' : '' ?>
         <?php if ($dg || !$ver): ?><a class="btn btn-outline-dark" target="_blank" rel="noopener" href="https://wa.me/<?= h($dg) ?>?text=<?= rawurlencode($txM) ?>">Reenviar por WhatsApp</a><?php endif; ?>
         <form method="post" style="display:inline"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_reenviar"><input type="hidden" name="ficha" value="<?= (int)$f['id'] ?>"><button class="btn btn-outline-dark" type="submit">Reenviar por correo</button></form>
       <?php endif; ?></td>
@@ -460,5 +485,23 @@ document.getElementById('f-envio').addEventListener('submit', function (e) {
   if (!ev && !me) { e.preventDefault(); alert('Elige qué enviar: evaluación, mesa 3D o ambas.'); return; }
   if (ev && !f.querySelector('#chips-tests input:checked')) { e.preventDefault(); alert('Elige al menos un test.'); }
 });
+(function () {
+  var prev = -1, ban = document.getElementById('banner-sala');
+  function esc(t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+  function beep() { try { var a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.connect(g); g.connect(a.destination); o.frequency.value = 660; g.gain.value = 0.08; o.start(); o.stop(a.currentTime + 0.25); } catch (e) {} }
+  function pintar(l) {
+    ban.style.display = l.length ? '' : 'none';
+    ban.innerHTML = l.map(function (w) {
+      return '<div class="card" style="border:2px solid #F5C343;background:#fffbea;display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:8px"><div><span style="font-size:1.4rem">🚪</span> <strong>' + esc(w.nombre) + '</strong> está en la sala de espera, pidiendo ingresar a su mesa.</div><a class="btn btn-primary" href="/mesa-sistemica.php?id=' + w.mesa_id + '">Entrar a su mesa y admitirlo</a></div>';
+    }).join('');
+  }
+  function sondear() {
+    fetch('/portal-terapeuta.php?esperando=1', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (l) {
+      if (prev >= 0 && l.length > prev) beep();
+      prev = l.length; pintar(l);
+    }).catch(function () {});
+  }
+  prev = ban.children.length; setInterval(sondear, 5000);
+})();
 </script>
 <?php paginaFin();
