@@ -75,3 +75,14 @@ function crearFichaYMesa(PDO $pdo, int $usuarioId, array $enlace, string $nombre
       ->execute([$usuarioId, $enlace['id'], $enlace['terapeuta_usuario_id'], $nombre, $edad ?: null, $sexo, $tema, $mesaId]);
   return $mesaId;
 }
+
+
+// Texto corto sobre el objetivo y la filosofía del ejercicio (correos y página de invitación)
+function mesaTextoObjetivo(): string {
+  return '<div style="background:#f6f1fb;border-radius:12px;padding:14px 16px;margin:16px 0;color:#3b3350;font-size:14.5px;line-height:1.55">'
+    . '<strong>¿Para qué es este ejercicio?</strong><br>'
+    . 'La mesa sistémica te permite mirar tu familia desde afuera: ubicar a cada persona, notar distancias, miradas y lugares, y descubrir qué pide ser visto. '
+    . 'Se inspira en las <em>constelaciones familiares</em> de Bert Hellinger —en todo sistema hay pertenencia, orden y equilibrio— y en la <em>Aceptología</em> de Gerardo Schmedling: la transformación empieza por aceptar lo que es, tal como es.'
+    . '<br><br><strong>Ten presente:</strong> este es solo el comienzo de un proceso. Los resultados son individuales y dependen de tu trabajo consciente y de la disciplina para aplicar lo que descubras en tu vida diaria.'
+    . '</div>';
+}

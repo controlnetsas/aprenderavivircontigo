@@ -80,9 +80,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $ok = enviarCorreo($mail, $nom ?: $mail, 'Te invito a tu mesa sistémica — Aprender a Vivir Contigo',
           '<h2 style="margin-top:0;">Hola' . ($primer ? ', ' . textoSeguro($primer) : '') . '</h2>'
           . '<p>Te invito a tu <strong>Mesa sistémica 3D</strong>, un espacio para mirar tu sistema familiar de forma visual y acompañada.</p>'
-          . '<ol><li><strong>Entra con el botón</strong> y deja tus datos: nombre, edad, sexo y el tema que quieres trabajar.</li>'
-          . '<li><strong>Confirma tu correo</strong> con el mensaje que te llegará.</li>'
-          . '<li><strong>Entra a tu mesa</strong> y colócate tú y a tu familia.</li></ol>'
+          . '<p><strong>Así empiezas, en 3 pasos:</strong></p>'
+          . '<ol><li><strong>Regístrate</strong> con el botón: nombre, edad, sexo, el tema que quieres trabajar, tu correo y una contraseña.</li>'
+          . '<li><strong>Confirma tu correo</strong> con el mensaje que te llegará enseguida (si no lo ves, revisa spam o promociones).</li>'
+          . '<li><strong>Entra a tu mesa:</strong> esperarás un momento en la sala de espera hasta que yo te admita.</li></ol>'
+          . mesaTextoObjetivo()
           . botonCorreo($lnk, 'Registrarme y entrar a mi mesa')
           . '<p style="font-size:13px;color:#6b6480">Este enlace es personal y vence el ' . date('d/m/Y \a \l\a\s H:i', strtotime($expira)) . '.</p>');
         $msg .= $ok ? ' Correo enviado a ' . $mail . '.' : ' No se pudo enviar el correo: envía el enlace por WhatsApp.';
