@@ -345,7 +345,7 @@ body:not(.vista-ter) .solo-ter{display:none!important}body.vista-ter .solo-con{d
 /* editor */
 .m-editor{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:0;height:calc(100vh - 53px)}
 .m-escena{display:flex;flex-direction:column;min-width:0;background:#f6efe1}
-#m-canvas-wrap{position:relative;flex:1;min-height:320px}
+#m-canvas-wrap{position:relative;flex:1;min-height:320px;background:#000}
 #m-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .m-ayuda{position:absolute;left:12px;right:12px;bottom:12px;background:rgba(33,26,51,.82);color:#fff;border-radius:12px;padding:9px 13px;font-size:13px;pointer-events:none;transition:opacity .6s}
 .m-vistas{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px;background:#fff;border-top:1px solid var(--borde);font-size:14px}
@@ -399,7 +399,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
 .cs-nueva{display:grid;grid-template-columns:1fr 1fr;gap:6px}.cs-nueva select,.cs-nueva input{padding:7px;border-radius:9px;border:1px solid var(--borde);font:inherit;font-size:13px;min-width:0}.cs-nueva button{grid-column:1/3;border-radius:999px;border:0;padding:8px;font:600 13px Poppins,Arial,sans-serif;cursor:pointer}
 .cs-it{display:flex;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:7px 9px;margin-top:6px;font-size:13.5px}.cs-it .n{background:#211A33;color:#F5C343;border-radius:50%;min-width:26px;height:26px;display:flex;align-items:center;justify-content:center;font:700 13px Poppins,Arial,sans-serif}
 .cs-it .t{flex:1;line-height:1.25}.cs-it .t i{display:block;font-style:normal;color:var(--mut);font-size:12px}.cs-it button{border-radius:999px;border:0;padding:6px 10px;font:600 12px Poppins,Arial,sans-serif;cursor:pointer;background:#eee}.cs-it button.go{background:#211A33;color:#F5C343}.cs-it.aut{outline:2px solid #F5C343}
-#m-sala{position:fixed;inset:0;z-index:100;background:radial-gradient(circle at 50% 30%,#4b3f8f,#211A33 70%);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#fff}
+#m-sala{position:fixed;inset:0;z-index:100;background:radial-gradient(circle at 50% 30%,#1a1426,#000 72%);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#fff}
 #m-sala[hidden]{display:none}.sl-caja{max-width:420px;display:flex;flex-direction:column;align-items:center;gap:14px}.sl-caja h1{font:600 26px Poppins,Arial,sans-serif;margin:0;color:#F5C343}.sl-caja p{margin:0;font-size:16px;line-height:1.5;color:#e7e1f7}.sl-caja small{color:#b9b0e0;margin-top:14px}
 .sl-aro{width:110px;height:110px;border-radius:50%;border:3px solid #F5C343;display:flex;align-items:center;justify-content:center;font-size:44px;animation:slpulso 2.4s ease-in-out infinite}
 @keyframes slpulso{0%,100%{box-shadow:0 0 0 0 rgba(245,195,67,.5)}50%{box-shadow:0 0 0 26px rgba(245,195,67,0)}}
@@ -601,20 +601,21 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
     scene = new THREE.Scene();
-    // Cielo de amanecer suave
-    var cs = document.createElement('canvas'); cs.width = 16; cs.height = 256; var gs = cs.getContext('2d'), gr = gs.createLinearGradient(0, 0, 0, 256);
-    gr.addColorStop(0, '#6f6ab8'); gr.addColorStop(0.4, '#9a8fd0'); gr.addColorStop(0.75, '#c3b8e6'); gr.addColorStop(1, '#dcd6f0'); gs.fillStyle = gr; gs.fillRect(0, 0, 16, 256);
-    scene.background = new THREE.CanvasTexture(cs); scene.fog = new THREE.Fog(0xb9b0e0, 45, 110);
+    // Espacio negro con polvo de estrellas doradas
+    var cs = document.createElement('canvas'); cs.width = 1024; cs.height = 1024; var gs = cs.getContext('2d');
+    gs.fillStyle = '#000'; gs.fillRect(0, 0, 1024, 1024);
+    for (var ei = 0; ei < 150; ei++) { var er = Math.random() < 0.12 ? 2.4 : (Math.random() < 0.4 ? 1.6 : 1); gs.fillStyle = 'rgba(' + (200 + Math.random() * 40 | 0) + ',' + (160 + Math.random() * 40 | 0) + ',70,' + (0.35 + Math.random() * 0.55) + ')'; gs.beginPath(); gs.arc(Math.random() * 1024, Math.random() * 1024, er, 0, 6.283); gs.fill(); }
+    scene.background = new THREE.CanvasTexture(cs); scene.fog = new THREE.Fog(0x000000, 50, 130);
     camera = new THREE.PerspectiveCamera(45, 1, 0.1, 220); camera.position.set(0, 8.5, 13);
-    scene.add(new THREE.HemisphereLight(0xe8e2ff, 0x8f84c4, 0.7));
+    scene.add(new THREE.HemisphereLight(0xfff1d6, 0x2b2540, 0.85));
     var sol = new THREE.DirectionalLight(0xfff1d8, 0.7); sol.position.set(6, 12, 7); sol.castShadow = true;
     sol.shadow.mapSize.set(2048, 2048); sol.shadow.radius = 4; var sc = sol.shadow.camera; sc.left = -17; sc.right = 17; sc.top = 17; sc.bottom = -17; scene.add(sol);
     var relleno = new THREE.DirectionalLight(0xdbe6ff, 0.35); relleno.position.set(-7, 5, -6); scene.add(relleno);
     var L = 11.5; // la mesa es un cuadrado de 23 x 23
     // Tierra / pasto suave alrededor, con anillos de energía
-    var suelo = new THREE.Mesh(new THREE.CircleGeometry(110, 64), new THREE.MeshStandardMaterial({ color: 0x6f64b0, roughness: 1 }));
+    var suelo = new THREE.Mesh(new THREE.CircleGeometry(110, 64), new THREE.MeshStandardMaterial({ color: 0x050407, roughness: 1 }));
     suelo.rotation.x = -Math.PI / 2; suelo.position.y = -0.32; suelo.receiveShadow = true; scene.add(suelo);
-    [21, 30, 42, 56].forEach(function (r, k) { var an = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.12, 96), new THREE.MeshBasicMaterial({ color: 0xd9cffa, transparent: true, opacity: 0.6 - k * 0.12, side: THREE.DoubleSide }));
+    [21, 30, 42, 56].forEach(function (r, k) { var an = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.12, 96), new THREE.MeshBasicMaterial({ color: 0xd9a93a, transparent: true, opacity: 0.45 - k * 0.09, side: THREE.DoubleSide }));
       an.rotation.x = -Math.PI / 2; an.position.y = -0.3; scene.add(an); });
     // Base de madera y tapete de lino con mandala
     var base = new THREE.Mesh(new THREE.BoxGeometry(2 * L + 1.2, 0.32, 2 * L + 1.2), new THREE.MeshStandardMaterial({ color: 0x9c7149, roughness: 0.8 }));
@@ -631,7 +632,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       tg.fillStyle = k3 % 2 ? 'rgba(194,96,125,.22)' : 'rgba(90,164,105,.20)'; tg.fill(); tg.strokeStyle = 'rgba(201,160,60,.4)'; tg.lineWidth = 1.5; tg.stroke(); tg.restore(); }
     for (var k4 = 0; k4 < 4; k4++) { var c4 = k4 * Math.PI / 2; tg.save(); tg.translate(C, C); tg.rotate(c4); circ(0, -455, 18, 'rgba(201,160,60,.6)', 3); circ(0, -455, 7, 'rgba(194,96,125,.6)', 3); tg.restore(); }
     var ttx = new THREE.CanvasTexture(tc); ttx.anisotropy = 8;
-    var piso = new THREE.Mesh(new THREE.PlaneGeometry(2 * L, 2 * L), new THREE.MeshStandardMaterial({ map: ttx, color: 0xb9b0d4, roughness: 0.95 }));
+    var piso = new THREE.Mesh(new THREE.PlaneGeometry(2 * L, 2 * L), new THREE.MeshStandardMaterial({ map: ttx, color: 0x8f86c0, roughness: 0.95 }));
     piso.rotation.x = -Math.PI / 2; piso.receiveShadow = true; scene.add(piso);
     // Marco: cuatro bandas de color (adelante, atrás, derecha, izquierda)
     var LADOS = [
@@ -680,10 +681,10 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     cristal(-E, -3.4, 0xb18ce0, 1); cristal(-E, 3.6, 0xe39bc4, 0.8); cristal(E, 4, 0x8fd1c4, 1); cristal(3.2, -E, 0xf0c35a, 0.8);
     piedras(0, E + 1.2); piedras(-3.6, -E - 0.8);
     // Motas de luz que flotan suavemente
-    var np = 90, pos = new Float32Array(np * 3);
+    var np = 160, pos = new Float32Array(np * 3);
     for (var pi = 0; pi < np; pi++) { pos[pi * 3] = (Math.random() - 0.5) * 50; pos[pi * 3 + 1] = 0.5 + Math.random() * 11; pos[pi * 3 + 2] = (Math.random() - 0.5) * 50; }
     var pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    var motas = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xf4eaff, size: 0.18, transparent: true, opacity: 0.7, depthWrite: false }));
+    var motas = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xe6b84a, size: 0.14, transparent: true, opacity: 0.8, depthWrite: false }));
     scene.add(motas);
     escena = { motas: motas, velas: velas };
     scene.add(figGrupo);
