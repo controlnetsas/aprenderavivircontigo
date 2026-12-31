@@ -163,7 +163,7 @@ paginaInicio('Portal del terapeuta');
 <div class="tp-hero">
   <h1>Portal del terapeuta</h1>
   <p>Hola, <?= h(primerNombre($terapeuta['nombre'])) ?>. Aquí envías evaluaciones y revisas lo que llega.
-     <a href="/cambiar-clave.php">Cambiar contraseña</a> · <a href="/membresia.php">Mi cuenta</a> · <a href="/mesa-sistemica.php">Mesa sistémica 3D</a></p>
+     <a href="/cambiar-clave.php">Cambiar contraseña</a> · <a href="/membresia.php">Mi cuenta</a> · <a href="/mesa-sistemica.php">Mesa sistémica 3D</a> · <a href="/usuarios-admin.php">Usuarios registrados</a></p>
 </div>
 
 <div class="stats">
