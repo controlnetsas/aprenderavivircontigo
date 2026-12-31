@@ -16,10 +16,10 @@ if ($token) {
     $_SESSION['usuario_id'] = $usuario['id'];
     // Un solo destino para todos: el panel (si tiene una evaluación pendiente, ahí le aparece destacada).
     $destino = '/membresia.php?correo-confirmado=1';
-    try { // si se registró con una invitación a la mesa, entra directo a su mesa
+    try { // si se registró con una invitación a la mesa, ve su panel con el enlace destacado para entrar a esa mesa
       $fm = $pdo->prepare("SELECT mesa_id FROM fichas_mesa WHERE usuario_id = ? AND mesa_id IS NOT NULL ORDER BY id DESC LIMIT 1");
       $fm->execute([$usuario['id']]); $mid = (int)$fm->fetchColumn();
-      if ($mid) $destino = '/mesa-sistemica.php?id=' . $mid;
+      if ($mid) $destino = '/membresia.php?correo-confirmado=1&mesa=' . $mid;
     } catch (Throwable $e) { /* sin tabla: sigue al panel */ }
     header('Location: ' . $destino);
     exit;

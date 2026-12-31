@@ -30,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $enlace) {
       $mesaId = crearFichaYMesa($pdo, (int)$yo['id'], $enlace, $nombre, $edad, $sexo, $tema);
       otorgarAccesoConsultante($pdo, (int)$yo['id']);
       $pdo->commit();
-      header('Location: /mesa-sistemica.php?id=' . $mesaId); exit;
+      header('Location: /membresia.php?mesa=' . $mesaId); exit;
     } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); error_log('mesa-invitacion: ' . $e->getMessage()); $err = $e->getMessage() === 'enlace' ? 'enlace' : 'general'; }
   } else {
     $email = trim($_POST['correo'] ?? ''); $cel = trim($_POST['whatsapp'] ?? ''); $p1 = $_POST['password'] ?? ''; $p2 = $_POST['password2'] ?? '';
@@ -57,8 +57,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $enlace) {
           try { enviarCorreo($email, $nombre, 'Confirma tu correo y entra a tu mesa — Aprender a Vivir Contigo',
             '<h2 style="margin-top:0;">Hola, ' . $primer . '</h2>'
             . '<p>Tu terapeuta te invitó a la <strong>Mesa sistémica 3D</strong>: un espacio para mirar tu sistema familiar de forma visual, con calma y a tu ritmo.</p>'
-            . '<p>Para entrar, confirma tu correo con este botón:</p>'
-            . botonCorreo(SITIO_URL . '/confirmar-correo.php?token=' . $tv, 'Confirmar mi correo y entrar a mi mesa')
+            . '<p>Para activar tu invitación, confirma tu correo con este botón. Después verás el enlace para entrar a tu mesa:</p>'
+            . botonCorreo(SITIO_URL . '/confirmar-correo.php?token=' . $tv, 'Confirmar mi correo')
             . '<p style="font-size:13px;color:#6b6478">Es un ejercicio complementario y no reemplaza un acompañamiento terapéutico.</p>'); }
           catch (Throwable $e) { error_log('correo mesa: ' . $e->getMessage()); }
           header('Location: /revisa-tu-correo.html?correo=' . urlencode($email)); exit;

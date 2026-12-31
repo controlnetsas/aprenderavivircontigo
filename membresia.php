@@ -14,6 +14,17 @@ if ($usuario) {
   } catch (Throwable $e) { $evaluacion = null; }
 }
 
+// Invitaciones a la Mesa sistémica 3D de esta persona (la más reciente es la «invitación actual»)
+$salas3d = []; $salaActual = (int)($_GET['mesa'] ?? 0);
+if ($usuario && ($usuario['rol'] ?? '') !== 'terapeuta') {
+  try {
+    $q = conexionDB()->prepare("SELECT c.id, c.titulo, c.actualizado_en, f.creada_en, f.tema_consulta
+      FROM fichas_mesa f JOIN constelaciones c ON c.id = f.mesa_id WHERE f.usuario_id = ? ORDER BY f.id DESC");
+    $q->execute([$usuario['id']]); $salas3d = $q->fetchAll(PDO::FETCH_ASSOC);
+    if (!$salaActual && $salas3d) $salaActual = (int)$salas3d[0]['id'];
+  } catch (Throwable $e) { $salas3d = []; }
+}
+
 $contenido = [];
 if ($esMiembro) {
   $pdo = conexionDB();
@@ -96,6 +107,29 @@ foreach ($contenido as $item) { $agrupado[$item['tipo']][] = $item; }
     <a class="btn btn-primary" href="/portal-terapeuta.php">Portal del terapeuta</a>
   <?php endif; ?>
 </div>
+
+<?php if ($salas3d): $primeraVez = !empty($_GET['correo-confirmado']) || !empty($_GET['mesa']); ?>
+<div class="container" style="max-width:760px;margin:0 auto 18px;">
+  <div style="background:linear-gradient(135deg,#211A33,#4b3f8f);color:#fff;border-radius:20px;padding:22px 24px;box-shadow:0 10px 30px rgba(33,26,51,.25);">
+    <span class="small-caps on-dark" style="color:#F5C343;">Mesa sistémica 3D</span>
+    <?php foreach ($salas3d as $i => $sa): $actual = ((int)$sa['id'] === $salaActual); ?>
+      <?php if ($actual): ?>
+        <h2 style="margin:6px 0 4px;color:#fff;"><?= $primeraVez ? '¡Tu invitación está lista!' : 'Tu invitación a la mesa' ?></h2>
+        <p style="margin:0 0 14px;color:#e7e1f7;">Tu terapeuta te invitó a esta mesa. Al entrar esperarás un momento en la sala de espera hasta que te admita.</p>
+        <a href="/mesa-sistemica.php?id=<?= (int)$sa['id'] ?>" class="btn btn-primary" style="background:#F5C343;color:#211A33;border:0;">Entrar a la mesa 3D</a>
+      <?php endif; ?>
+    <?php endforeach; ?>
+    <?php $otras = array_filter($salas3d, function ($x) use ($salaActual) { return (int)$x['id'] !== $salaActual; }); if ($otras): ?>
+      <p style="margin:18px 0 6px;color:#b9b0e0;font-size:14px;">Tus otras invitaciones a la mesa</p>
+      <?php foreach ($otras as $sa): ?>
+        <a href="/mesa-sistemica.php?id=<?= (int)$sa['id'] ?>" style="display:block;color:#fff;text-decoration:none;background:rgba(255,255,255,.1);border-radius:12px;padding:10px 14px;margin-top:6px;">
+          <?= htmlspecialchars($sa['titulo']) ?> · <small style="color:#b9b0e0;"><?= htmlspecialchars(date('d/m/Y', strtotime($sa['creada_en'] ?: $sa['actualizado_en']))) ?></small> →</a>
+      <?php endforeach; ?>
+    <?php endif; ?>
+    <p style="margin:14px 0 0;font-size:13px;color:#b9b0e0;">Cuando tu terapeuta te envíe una nueva invitación, aparecerá aquí.</p>
+  </div>
+</div>
+<?php endif; ?>
 
 <?php if ($usuario && $evaluacion): $evPend = ($evaluacion['estado'] ?? '') !== 'completada'; ?>
 <section style="padding-bottom:0">
