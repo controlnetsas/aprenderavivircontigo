@@ -121,6 +121,10 @@ $enlacesMesa = []; $fichasMesa = [];
 try {
   $enlacesMesa = $pdo->query("SELECT * FROM enlaces_mesa WHERE activo = 1 ORDER BY id DESC LIMIT 30")->fetchAll(PDO::FETCH_ASSOC);
   $fichasMesa = $pdo->query("SELECT f.*, u.email, u.telefono, u.email_verificado FROM fichas_mesa f JOIN usuarios u ON u.id = f.usuario_id ORDER BY f.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
+  // cada invitación usada → su ficha, su mesa y si el consultante está esperando en la sala
+  $fichaPorEnlace = []; $salaMesa = [];
+  foreach ($fichasMesa as $fx) if (!empty($fx['enlace_id']) && empty($fichaPorEnlace[$fx['enlace_id']])) $fichaPorEnlace[$fx['enlace_id']] = $fx;
+  try { foreach ($pdo->query("SELECT mesa_id, estado, ultimo_latido FROM mesa_sala")->fetchAll(PDO::FETCH_ASSOC) as $sx) $salaMesa[(int)$sx['mesa_id']] = ($sx['ultimo_latido'] && time() - strtotime($sx['ultimo_latido']) < 15) ? $sx['estado'] : ''; } catch (Throwable $e) {}
 } catch (Throwable $e) { error_log('portal mesa: ' . $e->getMessage()); }
 
 // Evaluaciones
@@ -227,7 +231,11 @@ paginaInicio('Portal del terapeuta');
       <td><span class="est e-<?= h($st) ?>"><?= h(ucfirst($st)) ?></span></td>
       <td class="mut"><?= h(textoVence($e['expira_en'])) ?></td>
       <td class="mut"><?= (int)$e['usos'] ?> / <?= (int)$e['usos_max'] ?></td>
-      <td><?php if ($st === 'activo'): ?>
+      <td><?php $fx = $fichaPorEnlace[$e['id']] ?? null; if ($fx && $fx['mesa_id']): $se = $salaMesa[(int)$fx['mesa_id']] ?? ''; ?>
+        <a class="btn btn-primary" href="/mesa-sistemica.php?id=<?= (int)$fx['mesa_id'] ?>">Entrar a la mesa 3D</a>
+        <div class="mut" style="font-size:13px;margin-top:4px"><?= h($fx['nombre']) ?> se registró<?= $se === 'esperando' ? ' · <strong style="color:#b07d00">🚪 esperando admisión</strong>' : ($se === 'admitido' ? ' · <strong style="color:#2a9d5b">● en la mesa</strong>' : '') ?></div>
+      <?php elseif ($st === 'activo'): ?><div class="mut" style="font-size:13px;margin-bottom:4px">La mesa se crea cuando se registre.</div><?php endif; ?>
+      <?php if ($st === 'activo'): ?>
         <button class="btn btn-outline-dark" type="button" onclick="navigator.clipboard.writeText('<?= h($lk) ?>');this.textContent='¡Copiado!'">Copiar</button>
         <a class="btn btn-outline-dark" target="_blank" rel="noopener" href="https://wa.me/?text=<?= rawurlencode("Hola, soy Carlos de Aprender a Vivir Contigo. Te invito a tu mesa sistémica 3D. Entra a este enlace personal:\n" . $lk) ?>">WhatsApp</a>
         <form method="post" style="display:inline" onsubmit="return confirm('Esta invitación dejará de funcionar. ¿Desactivarla?')"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_revocar"><input type="hidden" name="id" value="<?= (int)$e['id'] ?>"><button class="btn btn-outline-dark" type="submit">Desactivar</button></form>
