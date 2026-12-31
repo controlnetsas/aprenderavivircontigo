@@ -11,6 +11,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
   if ($usuario && $usuario['password_hash'] && password_verify($password, $usuario['password_hash'])) {
     if ((int)$usuario['email_verificado'] !== 1) {
+      if (session_status() === PHP_SESSION_NONE) session_start();
+      $_SESSION['pend_confirmar'] = $email; // para prellenar la página de reenvío
       header('Location: /login.html?error=no-verificado');
       exit;
     }

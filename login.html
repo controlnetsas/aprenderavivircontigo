@@ -134,10 +134,10 @@
     };
 
     status.textContent = mensajes[error] || 'Correo o contraseña incorrectos.';
-    if (error === 'no-verificado') {
+    if (error === 'no-verificado' || error === 'token-invalido') {
       status.appendChild(document.createElement('br'));
       var a = document.createElement('a');
-      a.href = 'olvide-clave.php';
+      a.href = '/reenviar-confirmacion.php';
       a.textContent = 'Reenviar el correo de confirmación';
       a.style.cssText = 'font-weight:700;text-decoration:underline;color:inherit;';
       status.appendChild(a);
