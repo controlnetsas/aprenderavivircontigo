@@ -60,6 +60,44 @@ try {
   ) CHARACTER SET utf8mb4");
 } catch (Throwable $e) { error_log('mesa_casillas: ' . $e->getMessage()); }
 
+try {
+  $pdo->exec("CREATE TABLE IF NOT EXISTS mesa_sala (
+    mesa_id INT NOT NULL PRIMARY KEY,
+    estado VARCHAR(12) NOT NULL DEFAULT 'esperando',
+    ultimo_latido DATETIME NULL,
+    solicitud_en DATETIME NULL,
+    decidida_en DATETIME NULL
+  ) CHARACTER SET utf8mb4");
+} catch (Throwable $e) { error_log('mesa_sala: ' . $e->getMessage()); }
+
+// ¿Esta mesa pide admisión del terapeuta (sala de espera)? Si el terapeuta no lo fijó, aplica a mesas de consultantes invitados o con casillas.
+function mesaSalaRequerida($pdo, $fila, $dd) {
+  if (is_array($dd) && array_key_exists('sala', $dd)) return (bool)$dd['sala'];
+  try {
+    $q = $pdo->prepare("SELECT COUNT(*) FROM fichas_mesa WHERE mesa_id = ?"); $q->execute([(int)$fila['id']]); if ((int)$q->fetchColumn() > 0) return true;
+    $q = $pdo->prepare("SELECT COUNT(*) FROM mesa_casillas WHERE mesa_id = ?"); $q->execute([(int)$fila['id']]); if ((int)$q->fetchColumn() > 0) return true;
+  } catch (Throwable $e) {}
+  return false;
+}
+// Estado de la sala; si es el consultante quien consulta, registra su "latido" (presencia)
+function mesaSala($pdo, $fila, $dd, $esTerapeuta) {
+  $req = mesaSalaRequerida($pdo, $fila, $dd); $mid = (int)$fila['id'];
+  $q = $pdo->prepare("SELECT estado, ultimo_latido, solicitud_en FROM mesa_sala WHERE mesa_id = ?"); $q->execute([$mid]); $r = $q->fetch(PDO::FETCH_ASSOC);
+  $ahora = time(); $lat = $r && $r['ultimo_latido'] ? strtotime($r['ultimo_latido']) : 0;
+  if (!$esTerapeuta && $req) {
+    if (!$r) { $pdo->prepare("INSERT INTO mesa_sala (mesa_id, estado, ultimo_latido, solicitud_en) VALUES (?, 'esperando', NOW(), NOW())")->execute([$mid]); $r = ['estado' => 'esperando']; }
+    else {
+      $est = $r['estado'];
+      if ($est === 'admitido' && $ahora - $lat > 120) { $est = 'esperando'; $pdo->prepare("UPDATE mesa_sala SET estado = 'esperando', solicitud_en = NOW() WHERE mesa_id = ?")->execute([$mid]); }
+      elseif ($est === 'esperando' && $ahora - $lat > 60) { $pdo->prepare("UPDATE mesa_sala SET solicitud_en = NOW() WHERE mesa_id = ?")->execute([$mid]); }
+      $pdo->prepare("UPDATE mesa_sala SET ultimo_latido = NOW() WHERE mesa_id = ?")->execute([$mid]);
+      $r['estado'] = $est; $lat = $ahora;
+    }
+  }
+  $est = $r['estado'] ?? 'ninguno';
+  return ['requerida' => $req, 'estado' => $req ? $est : 'admitido', 'presente' => $lat && ($ahora - $lat) < 15];
+}
+
 function mesaTemas() {
   return ['familia' => 'Familia de origen', 'pareja' => 'Pareja', 'hijos' => 'Hijos', 'trabajo' => 'Trabajo y vocación',
           'salud' => 'Salud o síntoma', 'dinero' => 'Dinero y abundancia', 'otro' => 'Otro tema'];
@@ -85,7 +123,8 @@ if (isset($_GET['api'])) {
     $mesas = $q->fetchAll(PDO::FETCH_ASSOC);
     try {
       $pen = []; foreach ($pdo->query("SELECT mesa_id, COUNT(*) n FROM mesa_solicitudes WHERE estado = 'pendiente' GROUP BY mesa_id")->fetchAll(PDO::FETCH_ASSOC) as $x) $pen[(int)$x['mesa_id']] = (int)$x['n'];
-      foreach ($mesas as $i => $m) $mesas[$i]['pendientes'] = $esTerapeuta ? ($pen[(int)$m['id']] ?? 0) : 0;
+      $esp = []; foreach ($pdo->query("SELECT mesa_id, estado, ultimo_latido FROM mesa_sala")->fetchAll(PDO::FETCH_ASSOC) as $x) $esp[(int)$x['mesa_id']] = ($x['ultimo_latido'] && time() - strtotime($x['ultimo_latido']) < 15) ? $x['estado'] : '';
+      foreach ($mesas as $i => $m) { $mesas[$i]['pendientes'] = $esTerapeuta ? ($pen[(int)$m['id']] ?? 0) : 0; $mesas[$i]['sala'] = $esTerapeuta ? ($esp[(int)$m['id']] ?? '') : ''; }
     } catch (Throwable $e) {}
     mesaJson(['mesas' => $mesas]);
   }
@@ -96,9 +135,12 @@ if (isset($_GET['api'])) {
     $dd = json_decode($f['datos'], true);
     $ficha = null;
     if ($esTerapeuta) { try { $qf = $pdo->prepare("SELECT nombre, edad, sexo, tema_consulta FROM fichas_mesa WHERE usuario_id = ? ORDER BY id DESC LIMIT 1"); $qf->execute([$f['usuario_id']]); $ficha = $qf->fetch(PDO::FETCH_ASSOC) ?: null; } catch (Throwable $e) {} }
+    $sala = mesaSala($pdo, $f, $dd, $esTerapeuta); $bloq = !$esTerapeuta && $sala['requerida'] && $sala['estado'] !== 'admitido';
+    $meetSala = $bloq ? (string)($dd['meet'] ?? '') : '';
     if (!$esTerapeuta) { $dd = mesaOcultarRoles($dd); if (is_array($dd)) unset($dd['notas_ter']); }
+    if ($bloq) $dd = ['figuras' => [], 'ciego' => !empty($dd['ciego']), 'revelado' => false, 'consultante' => '', 'notas' => '', 'meet' => ''];
     mesaJson(['id' => (int)$f['id'], 'titulo' => $f['titulo'], 'tema' => $f['tema'], 'dueno' => $f['dueno'], 'mio' => (int)$f['usuario_id'] === (int)$usuario['id'],
-              'version' => md5($f['datos'] . $f['actualizado_en'] . $f['titulo']), 'dueno_email' => $esTerapeuta ? $f['dueno_email'] : null, 'ficha' => $ficha, 'datos' => $dd]);
+              'version' => md5($f['datos'] . $f['actualizado_en'] . $f['titulo'] . ($bloq ? 'b' : '')), 'sala' => $sala, 'sala_activa' => $sala['requerida'], 'meet_sala' => $meetSala, 'dueno_email' => $esTerapeuta ? $f['dueno_email'] : null, 'ficha' => $ficha, 'datos' => $dd]);
   }
   if ($api === 'casillas') {
     $q = $pdo->prepare("SELECT id, usuario_id, datos FROM constelaciones WHERE id = ?"); $q->execute([(int)($_GET['id'] ?? 0)]); $m = $q->fetch(PDO::FETCH_ASSOC);
@@ -108,7 +150,7 @@ if (isset($_GET['api'])) {
     $q = $pdo->prepare("SELECT id, numero, rol, nombre, estado, aspecto FROM mesa_casillas WHERE mesa_id = ? ORDER BY numero, id"); $q->execute([$m['id']]);
     $l = $q->fetchAll(PDO::FETCH_ASSOC);
     if (!$verRol) foreach ($l as $i => $c) { $l[$i]['rol'] = ''; $l[$i]['nombre'] = ''; }
-    mesaJson(['casillas' => $l]);
+    mesaJson(['casillas' => $l, 'sala' => mesaSala($pdo, $m + ['id' => $m['id']], $dd, $esTerapeuta)]);
   }
   if ($api === 'avisos') {
     $q = $pdo->prepare("SELECT id, usuario_id FROM constelaciones WHERE id = ?"); $q->execute([(int)($_GET['id'] ?? 0)]); $m = $q->fetch(PDO::FETCH_ASSOC);
@@ -129,6 +171,20 @@ if (isset($_GET['api'])) {
     $n = $pdo->prepare("SELECT COUNT(*) FROM mesa_solicitudes WHERE mesa_id = ? AND estado = 'pendiente'"); $n->execute([$m['id']]);
     if ((int)$n->fetchColumn() >= 15) mesaJson(['error' => 'Ya tienes varias figuras esperando. Tu terapeuta las agregará pronto.'], 400);
     $pdo->prepare("INSERT INTO mesa_solicitudes (mesa_id, aspecto, nota) VALUES (?,?,?)")->execute([$m['id'], $asp, mb_substr(trim((string)($in['nota'] ?? '')), 0, 160)]);
+    mesaJson(['ok' => true]);
+  }
+  if ($api === 'sala_decidir') {
+    if (!$esTerapeuta) mesaJson(['error' => 'Solo el terapeuta'], 403);
+    $mid = (int)($in['id'] ?? 0); $dec = (string)($in['decision'] ?? '');
+    $est = ['admitir' => 'admitido', 'rechazar' => 'rechazado', 'sacar' => 'rechazado'][$dec] ?? null; if (!$est) mesaJson(['error' => 'Acción no válida'], 400);
+    $u = $pdo->prepare("UPDATE mesa_sala SET estado = ?, decidida_en = NOW() WHERE mesa_id = ?"); $u->execute([$est, $mid]);
+    if (!$u->rowCount()) $pdo->prepare("INSERT INTO mesa_sala (mesa_id, estado, solicitud_en, decidida_en) VALUES (?, ?, NOW(), NOW())")->execute([$mid, $est]);
+    mesaJson(['ok' => true]);
+  }
+  if ($api === 'sala_pedir') {
+    $q = $pdo->prepare("SELECT id, usuario_id FROM constelaciones WHERE id = ?"); $q->execute([(int)($in['id'] ?? 0)]); $m = $q->fetch(PDO::FETCH_ASSOC);
+    if (!mesaPuede($m, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
+    $pdo->prepare("UPDATE mesa_sala SET estado = 'esperando', solicitud_en = NOW(), ultimo_latido = NOW() WHERE mesa_id = ? AND estado = 'rechazado'")->execute([$m['id']]);
     mesaJson(['ok' => true]);
   }
   if ($api === 'casilla_nueva') {
@@ -154,6 +210,7 @@ if (isset($_GET['api'])) {
     $q = $pdo->prepare("SELECT id, usuario_id, datos FROM constelaciones WHERE id = ?"); $q->execute([$mid]); $m = $q->fetch(PDO::FETCH_ASSOC);
     if (!mesaPuede($m, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
     $asp = (string)($in['aspecto'] ?? ''); if (!in_array($asp, mesaAspectos(), true)) mesaJson(['error' => 'Personaje no válido'], 400);
+    if (!$esTerapeuta) { $sl = mesaSala($pdo, $m, json_decode($m['datos'], true) ?: [], false); if ($sl['requerida'] && $sl['estado'] !== 'admitido') mesaJson(['error' => 'Tu terapeuta aún no te ha admitido a la mesa.'], 403); }
     $q = $pdo->prepare("SELECT * FROM mesa_casillas WHERE mesa_id = ? AND estado = 'autorizada' ORDER BY numero, id LIMIT 1"); $q->execute([$mid]); $c = $q->fetch(PDO::FETCH_ASSOC);
     if (!$c) mesaJson(['error' => 'Tu terapeuta aún no ha autorizado un representante. Espera su aviso.'], 400);
     $dd = json_decode($m['datos'], true) ?: ['figuras' => []];
@@ -195,6 +252,7 @@ if (isset($_GET['api'])) {
       if (!mesaPuede($previo, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
     }
     $dPrev = $previo ? (json_decode($previo['datos'], true) ?: []) : [];
+    if ($previo && !$esTerapeuta) { $sl = mesaSala($pdo, $previo, $dPrev, false); if ($sl['requerida'] && $sl['estado'] !== 'admitido') mesaJson(['error' => 'Tu terapeuta aún no te ha admitido a la mesa.'], 403); }
     $ciego = $esTerapeuta ? !empty($d['ciego']) : !empty($dPrev['ciego']);
     $revelado = $esTerapeuta ? !empty($d['revelado']) : !empty($dPrev['revelado']);
     $bloqueado = !$esTerapeuta && $ciego && !$revelado; // el consultante no puede cambiar roles ni agregar/quitar figuras
@@ -216,7 +274,7 @@ if (isset($_GET['api'])) {
     $meet = trim((string)($d['meet'] ?? ''));
     if ($meet !== '' && !preg_match('~^https://meet\.google\.com/[a-z0-9\-]{3,40}(\?[A-Za-z0-9=&_.%\-]{0,100})?$~i', $meet)) mesaJson(['error' => 'El enlace de Meet no es válido. Debe verse así: https://meet.google.com/abc-defg-hij'], 400);
     $datos = json_encode(['figuras' => $fig, 'consultante' => mb_substr(trim((string)($d['consultante'] ?? '')), 0, 80), 'notas' => mb_substr(trim((string)($d['notas'] ?? '')), 0, 2000), 'meet' => $meet,
-                          'ciego' => $ciego, 'revelado' => $revelado,
+                          'ciego' => $ciego, 'revelado' => $revelado, 'sala' => $esTerapeuta ? !empty($d['sala']) : (array_key_exists('sala', $dPrev) ? (bool)$dPrev['sala'] : null),
                           'notas_ter' => $esTerapeuta ? mb_substr(trim((string)($d['notas_ter'] ?? '')), 0, 4000) : (string)($dPrev['notas_ter'] ?? '')], JSON_UNESCAPED_UNICODE);
     $duenoNuevo = 0;
     $correo = $esTerapeuta ? mb_strtolower(trim((string)($in['consultante_email'] ?? ''))) : '';
@@ -341,10 +399,20 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
 .cs-nueva{display:grid;grid-template-columns:1fr 1fr;gap:6px}.cs-nueva select,.cs-nueva input{padding:7px;border-radius:9px;border:1px solid var(--borde);font:inherit;font-size:13px;min-width:0}.cs-nueva button{grid-column:1/3;border-radius:999px;border:0;padding:8px;font:600 13px Poppins,Arial,sans-serif;cursor:pointer}
 .cs-it{display:flex;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:7px 9px;margin-top:6px;font-size:13.5px}.cs-it .n{background:#211A33;color:#F5C343;border-radius:50%;min-width:26px;height:26px;display:flex;align-items:center;justify-content:center;font:700 13px Poppins,Arial,sans-serif}
 .cs-it .t{flex:1;line-height:1.25}.cs-it .t i{display:block;font-style:normal;color:var(--mut);font-size:12px}.cs-it button{border-radius:999px;border:0;padding:6px 10px;font:600 12px Poppins,Arial,sans-serif;cursor:pointer;background:#eee}.cs-it button.go{background:#211A33;color:#F5C343}.cs-it.aut{outline:2px solid #F5C343}
+#m-sala{position:fixed;inset:0;z-index:100;background:radial-gradient(circle at 50% 30%,#4b3f8f,#211A33 70%);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#fff}
+#m-sala[hidden]{display:none}.sl-caja{max-width:420px;display:flex;flex-direction:column;align-items:center;gap:14px}.sl-caja h1{font:600 26px Poppins,Arial,sans-serif;margin:0;color:#F5C343}.sl-caja p{margin:0;font-size:16px;line-height:1.5;color:#e7e1f7}.sl-caja small{color:#b9b0e0;margin-top:14px}
+.sl-aro{width:110px;height:110px;border-radius:50%;border:3px solid #F5C343;display:flex;align-items:center;justify-content:center;font-size:44px;animation:slpulso 2.4s ease-in-out infinite}
+@keyframes slpulso{0%,100%{box-shadow:0 0 0 0 rgba(245,195,67,.5)}50%{box-shadow:0 0 0 26px rgba(245,195,67,0)}}
+#m-presencia{position:absolute;top:10px;right:12px;z-index:5;background:rgba(33,26,51,.88);color:#fff;border-radius:999px;padding:7px 14px;font:600 13px Poppins,Arial,sans-serif;display:flex;gap:8px;align-items:center}
+#m-presencia[hidden],#m-admision[hidden]{display:none}.pt{width:10px;height:10px;border-radius:50%;background:#9a96a8}.pt.on{background:#3ec96f;box-shadow:0 0 0 4px rgba(62,201,111,.3)}.pt.es{background:#F5C343;animation:avpulso 1.4s infinite}
+#m-presencia button{border:0;background:#fff2;color:#fff;border-radius:999px;padding:3px 9px;font:600 11.5px Poppins,Arial,sans-serif;cursor:pointer}
+#m-admision{position:absolute;top:56px;right:12px;z-index:7;width:min(310px,88%);background:#fff;color:#211A33;border-radius:18px;padding:14px 16px;box-shadow:0 14px 40px rgba(0,0,0,.35);border:2px solid #F5C343}
+#m-admision b{font:600 15px Poppins,Arial,sans-serif;display:block}#m-admision p{margin:4px 0 10px;font-size:13.5px}#m-admision .av-bt button{padding:9px}
 </style>
 </head><body class="mesa-<?= $modo ?> <?= $esTerapeuta ? 'vista-ter' : 'vista-con' ?>">
 <header class="m-top"><a class="m-marca" href="<?= $esTerapeuta ? '/portal-terapeuta.php' : '/membresia.php' ?>"><img src="/assets/img/logo.png" alt=""><span>Aprender a Vivir Contigo<small>Mesa sistémica 3D</small></span></a>
   <nav><span class="m-rol-tag" id="m-rol-tag"><?= $esTerapeuta ? 'Vista del terapeuta' : 'Tu mesa' ?></span><?php if ($modo === 'editor' && $esTerapeuta): ?><button type="button" class="m-previa" id="m-previa">Ver como consultante</button><?php endif; ?><?php if ($modo === 'editor'): ?><a href="/mesa-sistemica.php">← Mis mesas</a><?php endif; ?><a href="<?= $esTerapeuta ? '/portal-terapeuta.php' : '/membresia.php' ?>">Volver</a></nav></header>
+<div id="m-sala" hidden><div class="sl-caja"><div class="sl-aro"><span>🪑</span></div><h1 id="sl-t">Sala de espera</h1><p id="sl-p">Tu terapeuta recibió tu solicitud y te admitirá a la mesa en un momento.</p><a class="m-btn" id="sl-meet" href="#" target="_blank" rel="noopener" hidden>Unirme a la videollamada</a><button type="button" class="m-btn m-sec" id="sl-reint" hidden>Volver a pedir entrada</button><small>Aprender a Vivir Contigo · Mesa sistémica 3D</small></div></div>
 <script>window.MESA = <?= $cfg ?>;</script>
 <?php if ($modo === 'lista'): ?>
 <main class="m-lista">
@@ -362,7 +430,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
 </main>
 <?php else: ?>
 <main class="m-editor">
-  <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><button type="button" id="m-aviso-flot" class="solo-ter" hidden></button><div id="m-aviso-con" class="solo-con" hidden></div><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
+  <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><button type="button" id="m-aviso-flot" class="solo-ter" hidden></button><div id="m-aviso-con" class="solo-con" hidden></div><div id="m-presencia" class="solo-ter" hidden></div><div id="m-admision" class="solo-ter" hidden></div><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
     <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label class="solo-vivo"><input type="checkbox" id="v-vivo" checked> En vivo <small id="m-vivo-txt" class="m-mut">Cambios compartidos al instante</small></label><button type="button" id="v-acercar">Acercar a las figuras</button><label class="solo-ter"><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label class="solo-ter"><input type="checkbox" id="v-nombres" checked> Nombres</label><label class="solo-ter"><input type="checkbox" id="v-galeria" checked> Personajes</label><label class="solo-ter"><input type="checkbox" id="v-simples"> Figuras simples</label></div>
     <div class="m-leyenda" style="padding:0 14px 8px;background:#fff"><span><i style="background:#F5C343"></i>Adelante</span><span><i style="background:#5b7fb5"></i>Atrás</span><span><i style="background:#C2607D"></i>Derecha</span><span><i style="background:#5aa469"></i>Izquierda</span></div></section>
   <aside class="m-panel">
@@ -378,6 +446,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
         <label for="m-email">Correo del consultante</label><input id="m-email" type="email" autocomplete="off" maxlength="120" placeholder="Para que la mesa le aparezca en su cuenta">
         <label class="m-fila-chk"><input type="checkbox" id="m-ciego"><span><b>Representantes a ciegas.</b> El consultante no ve los roles: solo «Representante 1, 2…» y elige qué personaje representa a cada uno.</span></label>
         <label class="m-fila-chk" id="m-fila-rev"><input type="checkbox" id="m-revelado"><span>Revelar los roles al consultante</span></label></div>
+      <label class="m-fila-chk solo-ter"><input type="checkbox" id="m-sala-on"><span><b>Sala de espera.</b> El consultante debe esperar a que lo admitas antes de ver la mesa.</span></label>
       <div id="m-ficha" class="m-mut solo-ter" hidden style="background:#fff6d9;border-radius:12px;padding:10px 12px;margin-top:8px"></div>
       <p class="m-mut solo-ter" id="m-dueno"></p></div>
     <div class="m-bloque solo-ter" id="m-b-roles"><h2>1. Agrega figuras</h2><div id="m-roles" class="m-roles"></div></div>
@@ -994,7 +1063,41 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     casPrev = {}; lista.forEach(function (c) { casPrev[c.id] = c.estado; });
   }
   function accionCasilla(cid, accion) { api('casilla_accion', { cuerpo: { id: state.id, cid: cid, accion: accion } }).then(leerCasillas).catch(function (e) { mensaje(e.message, true); }); }
-  function leerCasillas() { if (!state.id) return; return api('casillas', {}, '&id=' + state.id).then(function (j) { pintarCasillas(j.casillas || []); }).catch(function () {}); }
+  var salaPrev = null;
+  function nombreCons() { return ($('m-cons').value || '').trim() || 'El consultante'; }
+  function pintarSala(sa) {
+    if (!sa) return;
+    if (CFG.esTerapeuta) {
+      var pi = $('m-presencia'), ad = $('m-admision'); if (state.previa || !sa.requerida) { pi.hidden = true; ad.hidden = true; salaPrev = sa.estado; return; }
+      var n = nombreCons(); pi.hidden = false; pi.textContent = '';
+      var pt = el('span', 'pt'), tx = el('span'); pi.appendChild(pt); pi.appendChild(tx);
+      if (sa.estado === 'admitido' && sa.presente) { pt.className = 'pt on'; tx.textContent = n + ' está en la mesa'; var sc = el('button', '', 'Sacar'); sc.type = 'button'; sc.addEventListener('click', function () { decidirSala('sacar'); }); pi.appendChild(sc); }
+      else if (sa.estado === 'esperando' && sa.presente) { pt.className = 'pt es'; tx.textContent = n + ' está en la sala de espera'; }
+      else if (sa.estado === 'rechazado') { tx.textContent = 'Entrada rechazada'; var ad2 = el('button', '', 'Admitir'); ad2.type = 'button'; ad2.addEventListener('click', function () { decidirSala('admitir'); }); pi.appendChild(ad2); }
+      else tx.textContent = n + ' no está conectado/a';
+      var pide = sa.estado === 'esperando' && sa.presente; ad.hidden = !pide;
+      if (pide) {
+        ad.textContent = ''; ad.appendChild(el('b', '', '🚪 ' + n + ' quiere entrar a la mesa')); ad.appendChild(el('p', '', 'Está en la sala de espera. ¿Lo/la admites?'));
+        var bt = el('div', 'av-bt'), ok = el('button', 'av-ok', 'Admitir'), no = el('button', 'av-no', 'Rechazar'); ok.type = no.type = 'button';
+        ok.addEventListener('click', function () { decidirSala('admitir'); }); no.addEventListener('click', function () { decidirSala('rechazar'); }); bt.appendChild(ok); bt.appendChild(no); ad.appendChild(bt);
+        if (salaPrev !== 'esperando' || ad.dataset.sono !== '1') { sonido(); ad.dataset.sono = '1'; }
+      } else ad.dataset.sono = '';
+      salaPrev = sa.estado; return;
+    }
+    if (state.previa) return;
+    var ov = $('m-sala'), bloq = sa.requerida && sa.estado !== 'admitido';
+    if (bloq) {
+      ov.hidden = false; var rech = sa.estado === 'rechazado';
+      $('sl-t').textContent = rech ? 'Tu terapeuta no pudo admitirte ahora' : 'Sala de espera';
+      $('sl-p').textContent = rech ? 'Puedes volver a pedir la entrada cuando estés listo/a.' : 'Tu terapeuta recibió tu solicitud y te admitirá a la mesa en un momento.' + (state.meetSala ? ' Puedes unirte a la videollamada mientras tanto.' : '');
+      $('sl-reint').hidden = !rech; var mt = $('sl-meet'); mt.hidden = !(state.meetSala && !rech); if (state.meetSala) mt.href = state.meetSala;
+    } else if (!ov.hidden) {
+      ov.hidden = true; sonido(); mensaje('Tu terapeuta te admitió a la mesa ✨'); sincronizar(true);
+    }
+    salaPrev = sa.estado;
+  }
+  function decidirSala(d) { api('sala_decidir', { cuerpo: { id: state.id, decision: d } }).then(leerCasillas).catch(function (e) { mensaje(e.message, true); }); }
+  function leerCasillas() { if (!state.id) return; return api('casillas', {}, '&id=' + state.id).then(function (j) { pintarCasillas(j.casillas || []); pintarSala(j.sala); }).catch(function () {}); }
   function elegirCasilla(a) {
     if (!state.id) { mensaje('Guarda tu mesa una vez para continuar.', true); return; }
     var previo = state.sucio ? guardar(true) : Promise.resolve();
@@ -1004,7 +1107,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     }).catch(function (e) { mensaje(e.message, true); });
   }
   function leerAvisos() { if (!state.id) return; return api('avisos', {}, '&id=' + state.id).then(function (j) { pintarAvisos(j.avisos || []); }).catch(function () {}); }
-  function iniciarAvisos() { leerCasillas(); clearInterval(avisosT); avisosT = setInterval(function () { if (!document.hidden) leerCasillas(); }, 5000); }
+  function iniciarAvisos() { leerCasillas(); clearInterval(avisosT); avisosT = setInterval(function () { if (!document.hidden) leerCasillas(); }, 3000); }
   function construirGaleria() {
     var gal = $('m-gal'), r;
     try { r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); } catch (e) { gal.hidden = true; return; }
@@ -1210,7 +1313,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     (d.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); });
     var act = document.activeElement;
     if (act !== $('m-notas') && act !== $('m-notas-ter') && act !== $('m-meet')) { $('m-notas').value = d.notas || ''; if (CFG.esTerapeuta) $('m-notas-ter').value = d.notas_ter || ''; $('m-meet').value = d.meet || ''; }
-    $('m-ciego').checked = state.ciego; $('m-revelado').checked = state.revelado; $('m-fila-rev').hidden = !state.ciego; $('m-ciego-aviso').hidden = !oculto(); $('m-b-roles').hidden = oculto();
+    $('m-ciego').checked = state.ciego; $('m-revelado').checked = state.revelado; $('m-sala-on').checked = !!j.sala_activa; $('m-fila-rev').hidden = !state.ciego; $('m-ciego-aviso').hidden = !oculto(); $('m-b-roles').hidden = oculto();
     refrescarEtiquetas(); if (selPrev && porId(selPrev)) seleccionar(selPrev); else { state.sel = null; panelSel(); frases(); }
     $('m-meet').dispatchEvent(new Event('input'));
   }
@@ -1234,7 +1337,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     var b = $('m-guardar'); b.disabled = true;
     return api('guardar', { cuerpo: { id: state.id, titulo: titulo, tema: $('m-tema').value, miniatura: (auto === true) ? '' : miniatura(), consultante_email: CFG.esTerapeuta ? $('m-email').value.trim() : '',
       datos: { figuras: state.figuras.map(function (f) { return { id: f.id, rol: f.rol, nombre: f.nombre, x: f.x, z: f.z, rot: f.rot, tam: f.tam, acostado: !!f.acostado, aspecto: aspectoDe(f), num: f.num || 0 }; }),
-               ciego: state.ciego, revelado: state.revelado, consultante: $('m-cons').value.trim(), notas: $('m-notas').value.trim(), notas_ter: $('m-notas-ter').value.trim(), meet: $('m-meet').value.trim() } } })
+               ciego: state.ciego, revelado: state.revelado, sala: $('m-sala-on').checked, consultante: $('m-cons').value.trim(), notas: $('m-notas').value.trim(), notas_ter: $('m-notas-ter').value.trim(), meet: $('m-meet').value.trim() } } })
       .then(function (j) { state.id = j.id; state.sucio = false; if (j.version) state.version = j.version; history.replaceState(null, '', '/mesa-sistemica.php?id=' + j.id); $('m-borrar').hidden = false; if (auto !== true) mensaje('Mesa guardada.'); })
       .catch(function (e) { mensaje(e.message, true); }).then(function () { b.disabled = false; });
   }
@@ -1290,12 +1393,14 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       mensaje(state.previa ? 'Vista previa: así ve la mesa el consultante.' : 'Volviste a tu vista de terapeuta.');
     });
     $('m-guardar').addEventListener('click', function () { guardar(); });
+    $('m-sala-on').addEventListener('change', marcar);
     $('v-vivo').addEventListener('change', function () { state.vivo = this.checked; $('m-vivo-txt').textContent = this.checked ? 'Cambios compartidos al instante' : 'Sincronización apagada'; });
     setInterval(sincronizar, 4000);
+    $('sl-reint').addEventListener('click', function () { api('sala_pedir', { cuerpo: { id: state.id } }).then(leerCasillas); });
     var csr = $('cs-rol'); Object.keys(ROLES).forEach(function (k) { var o = el('option', '', ROLES[k].et); o.value = k; csr.appendChild(o); }); csr.value = 'madre';
     $('cs-add').addEventListener('click', function () {
       if (!state.id) { mensaje('Guarda la mesa una vez antes de crear casillas.', true); return; }
-      api('casilla_nueva', { cuerpo: { id: state.id, rol: csr.value, nombre: $('cs-nombre').value } }).then(function () { $('cs-nombre').value = ''; leerCasillas(); }).catch(function (e) { mensaje(e.message, true); });
+      api('casilla_nueva', { cuerpo: { id: state.id, rol: csr.value, nombre: $('cs-nombre').value } }).then(function () { $('cs-nombre').value = ''; if (!$('m-sala-on').checked) { $('m-sala-on').checked = true; marcar(); } leerCasillas(); }).catch(function (e) { mensaje(e.message, true); });
     });
     ['m-titulo', 'm-tema', 'm-cons', 'm-notas', 'm-notas-ter', 'm-meet'].forEach(function (i) { $(i).addEventListener('input', marcar); });
     function actualizaMeet() { var v = $('m-meet').value.trim(), ok = /^https:\/\/meet\.google\.com\//i.test(v), b = $('m-meet-unir'); b.hidden = !ok; if (ok) b.href = v; }
@@ -1316,7 +1421,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
         $('m-titulo').value = j.titulo; $('m-tema').value = j.tema; $('m-cons').value = (j.datos && j.datos.consultante) || ''; $('m-notas').value = (j.datos && j.datos.notas) || ''; $('m-notas-ter').value = (j.datos && j.datos.notas_ter) || ''; $('m-meet').value = (j.datos && j.datos.meet) || ''; actualizaMeet();
         state.ciego = !!j.datos.ciego; state.revelado = !!j.datos.revelado; $('m-ciego').checked = state.ciego; $('m-revelado').checked = state.revelado;
         $('m-fila-rev').hidden = !state.ciego; $('m-ciego-aviso').hidden = !oculto(); $('m-b-roles').hidden = oculto();
-        (j.datos.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); }); setTimeout(encuadrar, 300); iniciarAvisos(); state.version = j.version || '';
+        (j.datos.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); }); setTimeout(encuadrar, 300); iniciarAvisos(); state.version = j.version || ''; state.meetSala = j.meet_sala || ''; $('m-sala-on').checked = !!j.sala_activa; pintarSala(j.sala);
         refrescarEtiquetas();
         if (CFG.esTerapeuta && !j.mio) $('m-email').value = j.dueno_email || '';
         if (j.ficha) { var fx = $('m-ficha'); fx.hidden = false; fx.textContent = ''; var sx = { mujer: 'Mujer', hombre: 'Hombre', otro: 'Otro' };
