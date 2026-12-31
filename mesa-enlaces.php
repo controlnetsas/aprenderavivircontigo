@@ -65,7 +65,8 @@ function consumirEnlaceMesa(PDO $pdo, int $id): bool {
 
 /** Guarda la ficha básica y deja lista la primera mesa de la persona (con su figura «Yo»). Devuelve el id de la mesa. */
 function crearFichaYMesa(PDO $pdo, int $usuarioId, array $enlace, string $nombre, int $edad, string $sexo, string $tema): int {
-  $datos = json_encode(['figuras' => [['id' => 1, 'rol' => 'yo', 'nombre' => '', 'aspecto' => 'neutro', 'x' => 0, 'z' => 3, 'rot' => 3.142, 'tam' => 1, 'acostado' => false]],
+  $aspYo = ['hombre' => 'hombre', 'mujer' => 'mujer'][$sexo] ?? 'neutro'; // la figura del consultante respeta el sexo del registro
+  $datos = json_encode(['figuras' => [['id' => 1, 'rol' => 'yo', 'nombre' => explode(' ', $nombre)[0], 'aspecto' => $aspYo, 'x' => 0, 'z' => 3, 'rot' => 3.142, 'tam' => 1, 'acostado' => false]],
                         'consultante' => $nombre, 'notas' => '', 'meet' => '', 'ciego' => false, 'revelado' => false], JSON_UNESCAPED_UNICODE);
   $pdo->prepare("INSERT INTO constelaciones (usuario_id, titulo, tema, datos) VALUES (?,?,?,?)")
       ->execute([$usuarioId, mb_substr('Mi mesa · ' . explode(' ', $nombre)[0], 0, 150), 'otro', $datos]);

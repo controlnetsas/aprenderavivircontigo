@@ -70,6 +70,9 @@ try {
   ) CHARACTER SET utf8mb4");
 } catch (Throwable $e) { error_log('mesa_sala: ' . $e->getMessage()); }
 
+// Mesas nuevas de consultantes que el terapeuta aún no ha abierto (aparecen como solicitud en su portal)
+try { $pdo->exec("CREATE TABLE IF NOT EXISTS mesa_vistas (mesa_id INT NOT NULL PRIMARY KEY, visto_en DATETIME NULL) CHARACTER SET utf8mb4"); } catch (Throwable $e) {}
+
 // ¿Esta mesa pide admisión del terapeuta (sala de espera)? Si el terapeuta no lo fijó, aplica a mesas de consultantes invitados o con casillas.
 function mesaSalaRequerida($pdo, $fila, $dd) {
   if (is_array($dd) && array_key_exists('sala', $dd)) return (bool)$dd['sala'];
@@ -117,14 +120,15 @@ function mesaPuede($fila, $u, $esT) { return $fila && ($esT || (int)$fila['usuar
 if (isset($_GET['api'])) {
   $api = $_GET['api'];
   if ($api === 'lista') {
-    $sql = "SELECT c.id, c.titulo, c.tema, c.miniatura, c.actualizado_en, c.usuario_id, u.nombre AS dueno FROM constelaciones c LEFT JOIN usuarios u ON u.id = c.usuario_id"
+    $sql = "SELECT c.id, c.titulo, c.tema, c.miniatura, c.actualizado_en, c.usuario_id, u.nombre AS dueno, u.rol AS dueno_rol FROM constelaciones c LEFT JOIN usuarios u ON u.id = c.usuario_id"
          . ($esTerapeuta ? '' : ' WHERE c.usuario_id = ?') . " ORDER BY c.actualizado_en DESC LIMIT 100";
     $q = $pdo->prepare($sql); $q->execute($esTerapeuta ? [] : [$usuario['id']]);
     $mesas = $q->fetchAll(PDO::FETCH_ASSOC);
     try {
       $pen = []; foreach ($pdo->query("SELECT mesa_id, COUNT(*) n FROM mesa_solicitudes WHERE estado = 'pendiente' GROUP BY mesa_id")->fetchAll(PDO::FETCH_ASSOC) as $x) $pen[(int)$x['mesa_id']] = (int)$x['n'];
       $esp = []; foreach ($pdo->query("SELECT mesa_id, estado, ultimo_latido FROM mesa_sala")->fetchAll(PDO::FETCH_ASSOC) as $x) $esp[(int)$x['mesa_id']] = ($x['ultimo_latido'] && time() - strtotime($x['ultimo_latido']) < 15) ? $x['estado'] : '';
-      foreach ($mesas as $i => $m) { $mesas[$i]['pendientes'] = $esTerapeuta ? ($pen[(int)$m['id']] ?? 0) : 0; $mesas[$i]['sala'] = $esTerapeuta ? ($esp[(int)$m['id']] ?? '') : ''; }
+      $vis = []; foreach ($pdo->query("SELECT mesa_id FROM mesa_vistas")->fetchAll(PDO::FETCH_COLUMN) as $x) $vis[(int)$x] = 1;
+      foreach ($mesas as $i => $m) { $mesas[$i]['nueva'] = $esTerapeuta && ($m['dueno_rol'] ?? '') !== 'terapeuta' && empty($vis[(int)$m['id']]); $mesas[$i]['pendientes'] = $esTerapeuta ? ($pen[(int)$m['id']] ?? 0) : 0; $mesas[$i]['sala'] = $esTerapeuta ? ($esp[(int)$m['id']] ?? '') : ''; }
     } catch (Throwable $e) {}
     mesaJson(['mesas' => $mesas]);
   }
@@ -132,6 +136,7 @@ if (isset($_GET['api'])) {
     $q = $pdo->prepare("SELECT c.*, u.nombre AS dueno, u.email AS dueno_email FROM constelaciones c LEFT JOIN usuarios u ON u.id = c.usuario_id WHERE c.id = ?");
     $q->execute([(int)($_GET['id'] ?? 0)]); $f = $q->fetch(PDO::FETCH_ASSOC);
     if (!mesaPuede($f, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
+    if ($esTerapeuta) { try { $uv = $pdo->prepare("UPDATE mesa_vistas SET visto_en = NOW() WHERE mesa_id = ?"); $uv->execute([(int)$f['id']]); if (!$uv->rowCount()) $pdo->prepare("INSERT INTO mesa_vistas (mesa_id, visto_en) VALUES (?, NOW())")->execute([(int)$f['id']]); } catch (Throwable $e) {} }
     $dd = json_decode($f['datos'], true);
     $ficha = null;
     if ($esTerapeuta) { try { $qf = $pdo->prepare("SELECT nombre, edad, sexo, tema_consulta FROM fichas_mesa WHERE usuario_id = ? ORDER BY id DESC LIMIT 1"); $qf->execute([$f['usuario_id']]); $ficha = $qf->fetch(PDO::FETCH_ASSOC) ?: null; } catch (Throwable $e) {} }
@@ -288,6 +293,7 @@ if (isset($_GET['api'])) {
       $dueno = $duenoNuevo ?: (int)$previo['usuario_id'];
       $pdo->prepare("UPDATE constelaciones SET usuario_id = ?, titulo = ?, tema = ?, datos = ?, miniatura = COALESCE(?, miniatura), actualizado_en = NOW() WHERE id = ?")->execute([$dueno, $titulo, $tema, $datos, $mini ?: null, $id]);
     } else {
+      if (!$esTerapeuta) mesaJson(['error' => 'Tu terapeuta crea tu mesa y te envía la invitación.'], 403);
       $dueno = $duenoNuevo ?: (int)$usuario['id'];
       $n = $pdo->prepare("SELECT COUNT(*) FROM constelaciones WHERE usuario_id = ?"); $n->execute([$dueno]);
       if ((int)$n->fetchColumn() >= 60) mesaJson(['error' => 'Se llegó al máximo de 60 mesas. Borra alguna para crear otra.'], 400);
@@ -306,6 +312,7 @@ header('X-Robots-Tag: noindex, nofollow');
 header('Referrer-Policy: no-referrer');
 $csrf = tokenCsrf();
 $modo = isset($_GET['id']) ? 'editor' : 'lista';
+if ($modo === 'editor' && (int)$_GET['id'] === 0 && !$esTerapeuta) { header('Location: /mesa-sistemica.php'); exit; }
 $cfg = json_encode(['csrf' => $csrf, 'id' => (int)($_GET['id'] ?? 0), 'esTerapeuta' => $esTerapeuta, 'temas' => mesaTemas(), 'nombre' => $usuario['nombre']], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP);
 ?><!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -411,8 +418,8 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
 </style>
 </head><body class="mesa-<?= $modo ?> <?= $esTerapeuta ? 'vista-ter' : 'vista-con' ?>">
 <header class="m-top"><a class="m-marca" href="<?= $esTerapeuta ? '/portal-terapeuta.php' : '/membresia.php' ?>"><img src="/assets/img/logo.png" alt=""><span>Aprender a Vivir Contigo<small>Mesa sistémica 3D</small></span></a>
-  <nav><span class="m-rol-tag" id="m-rol-tag"><?= $esTerapeuta ? 'Vista del terapeuta' : 'Tu mesa' ?></span><?php if ($modo === 'editor' && $esTerapeuta): ?><button type="button" class="m-previa" id="m-previa">Ver como consultante</button><?php endif; ?><?php if ($modo === 'editor'): ?><a href="/mesa-sistemica.php">← Mis mesas</a><?php endif; ?><a href="<?= $esTerapeuta ? '/portal-terapeuta.php' : '/membresia.php' ?>">Volver</a></nav></header>
-<div id="m-sala" hidden><div class="sl-caja"><div class="sl-aro"><span>🪑</span></div><h1 id="sl-t">Sala de espera</h1><p id="sl-p">Tu terapeuta recibió tu solicitud y te admitirá a la mesa en un momento.</p><a class="m-btn" id="sl-meet" href="#" target="_blank" rel="noopener" hidden>Unirme a la videollamada</a><button type="button" class="m-btn m-sec" id="sl-reint" hidden>Volver a pedir entrada</button><small>Aprender a Vivir Contigo · Mesa sistémica 3D</small></div></div>
+  <nav><span class="m-rol-tag" id="m-rol-tag"><?= $esTerapeuta ? 'Vista del terapeuta' : 'Tu mesa' ?></span><?php if ($modo === 'editor' && $esTerapeuta): ?><button type="button" class="m-previa" id="m-previa">Ver como consultante</button><?php endif; ?><?php if ($modo === 'editor'): ?><a href="/mesa-sistemica.php">← Mis mesas</a><?php endif; ?><a href="<?= $esTerapeuta ? '/portal-terapeuta.php' : '/membresia.php' ?>">Volver</a><a href="/perfil.php">Mi perfil</a><a href="/salir.php">Cerrar sesión</a></nav></header>
+<div id="m-sala" hidden><div class="sl-caja"><div class="sl-aro"><span>🪑</span></div><h1 id="sl-t">Sala de espera</h1><p id="sl-p">Tu terapeuta recibió tu solicitud y te admitirá a la mesa en un momento.</p><a class="m-btn" id="sl-meet" href="#" target="_blank" rel="noopener" hidden>Unirme a la videollamada</a><button type="button" class="m-btn m-sec" id="sl-reint" hidden>Volver a pedir entrada</button><a href="/salir.php" style="color:#b9b0e0;font-size:13px">Cerrar sesión</a><small>Aprender a Vivir Contigo · Mesa sistémica 3D</small></div></div>
 <script>window.MESA = <?= $cfg ?>;</script>
 <?php if ($modo === 'lista'): ?>
 <main class="m-lista">
@@ -423,7 +430,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
 <?php else: ?>
   <div class="m-hero"><h1>Tu mesa sistémica en 3D</h1>
     <p>Un espacio para ver tu familia desde afuera: elige personajes, colócalos, gíralos hacia donde miran y juega con el tamaño. Tu terapeuta puede abrir tu mesa y trabajarla contigo en sesión.</p>
-    <a class="m-btn" href="/mesa-sistemica.php?id=0">+ Crear una mesa nueva</a></div>
+    </div>
 <?php endif; ?>
   <div id="m-grid" class="m-grid"><p class="m-mut">Cargando…</p></div>
   <p class="m-aviso">Este ejercicio es complementario: no es un tratamiento psicológico ni sustituye un acompañamiento profesional.</p>
@@ -503,13 +510,14 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     var grid = document.getElementById('m-grid');
     api('lista').then(function (j) {
       grid.textContent = '';
-      if (!j.mesas.length) { grid.appendChild(el('p', 'm-mut', 'Aún no tienes mesas. Crea la primera con el botón de arriba.')); return; }
+      if (!j.mesas.length) { grid.appendChild(el('p', 'm-mut', CFG.esTerapeuta ? 'Aún no tienes mesas. Crea la primera con el botón de arriba.' : 'Tu terapeuta te enviará la invitación a tu mesa. Cuando la recibas, aparecerá aquí.')); return; }
       j.mesas.forEach(function (m) {
         var a = el('a', 'm-card'); a.href = '/mesa-sistemica.php?id=' + m.id;
         var th = el('div', 'th'); if (m.miniatura) th.style.backgroundImage = 'url("' + m.miniatura + '")'; else th.textContent = 'Sin vista previa';
         var inn = el('div', 'in'); inn.appendChild(el('b', '', m.titulo));
         inn.appendChild(el('span', '', (TEMAS[m.tema] || 'Otro tema') + ' · ' + fechaCorta(m.actualizado_en)));
         if (CFG.esTerapeuta && m.dueno) inn.appendChild(el('span', '', 'De: ' + m.dueno));
+        if (m.nueva) inn.appendChild(el('span', 'pen', '🆕 Mesa nueva'));
         if (m.pendientes) inn.appendChild(el('span', 'pen', '🔔 ' + m.pendientes + (m.pendientes === 1 ? ' figura por agregar' : ' figuras por agregar')));
         a.appendChild(th); a.appendChild(inn); grid.appendChild(a);
       });
@@ -1426,7 +1434,18 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
         refrescarEtiquetas();
         if (CFG.esTerapeuta && !j.mio) $('m-email').value = j.dueno_email || '';
         if (j.ficha) { var fx = $('m-ficha'); fx.hidden = false; fx.textContent = ''; var sx = { mujer: 'Mujer', hombre: 'Hombre', otro: 'Otro' };
-          fx.appendChild(el('b', null, 'Datos del consultante: ')); fx.appendChild(document.createTextNode(j.ficha.nombre + ' · ' + (j.ficha.edad || '?') + ' años · ' + (sx[j.ficha.sexo] || '') + ' · Tema: ' + j.ficha.tema_consulta)); }
+          fx.appendChild(el('b', null, 'Datos del consultante: ')); fx.appendChild(document.createTextNode(j.ficha.nombre + ' · ' + (j.ficha.edad || '?') + ' años · ' + (sx[j.ficha.sexo] || '') + ' · Tema: ' + j.ficha.tema_consulta));
+          // Figura del consultante según su sexo (el terapeuta puede cambiarla)
+          var yo = state.figuras.filter(function (f) { return f.rol === 'yo'; })[0];
+          if (yo) {
+            var cx = el('div', null); cx.style.marginTop = '8px'; cx.appendChild(el('b', null, 'Figura del consultante: '));
+            var ss = el('select'); [['hombre', 'Hombre'], ['mujer', 'Mujer'], ['neutro', 'Neutra']].forEach(function (o) { var op = el('option', null, o[1]); op.value = o[0]; ss.appendChild(op); });
+            if (yo.aspecto === 'neutro' && (j.ficha.sexo === 'hombre' || j.ficha.sexo === 'mujer')) { yo.aspecto = j.ficha.sexo; reconstruir(yo); marcar(); }
+            ss.value = ['hombre', 'mujer'].indexOf(yo.aspecto) >= 0 ? yo.aspecto : 'neutro';
+            ss.addEventListener('change', function () { yo.aspecto = ss.value; reconstruir(yo); marcar(); });
+            cx.appendChild(ss); fx.appendChild(cx);
+          }
+        }
         $('m-borrar').hidden = false;
         if (CFG.esTerapeuta && j.dueno) $('m-dueno').textContent = 'Mesa de ' + j.dueno + '.';
         state.sucio = false;
