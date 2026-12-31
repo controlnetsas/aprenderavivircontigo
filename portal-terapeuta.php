@@ -65,6 +65,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $_SESSION['flash'] = ['ok', $msg];
       $_SESSION['flash_nuevo'] = ['lnk' => $lnk, 'nombre' => $nom, 'cel' => $cel, 'expira' => $expira, 'tests' => $nombresTests];
     }
+  } elseif ($accion === 'enviar') {
+    // Envío unificado: el terapeuta elige qué recibe el consultante (evaluación, mesa 3D o ambas) y sale UN solo mensaje.
+    $nom = trim($_POST['nombre'] ?? ''); $mail = trim($_POST['correo'] ?? ''); $cel = trim($_POST['celular'] ?? '');
+    $vig = $_POST['vigencia'] ?? '+3 days'; if (!isset($VIGENCIAS[$vig])) $vig = '+3 days';
+    $usos = (int)($_POST['usos'] ?? 1); if (!isset($USOS[$usos])) $usos = 1;
+    $inc = (array)($_POST['incluir'] ?? []); $conEval = in_array('evaluacion', $inc, true); $conMesa = in_array('mesa', $inc, true);
+    if (!$conEval && !$conMesa) { $_SESSION['flash'] = ['err', 'Elige qué quieres enviar: evaluación, mesa 3D o ambas.']; }
+    elseif ($mail !== '' && !filter_var($mail, FILTER_VALIDATE_EMAIL)) { $_SESSION['flash'] = ['err', 'El correo no es válido.']; }
+    else {
+      $expira = ahoraBogota($vig); $primer = $nom !== '' ? explode(' ', $nom)[0] : '';
+      $items = []; $cuerpo = ''; $nombresTests = '';
+      if ($conEval) {
+        $tok = bin2hex(random_bytes(32));
+        $sel = array_values(array_intersect(array_keys(partesEvaluacionCatalogo()), (array)($_POST['tests'] ?? [])));
+        if (!$sel) $sel = ['genealogia', 'eneatipo', 'herida'];
+        try {
+          $pdo->prepare("INSERT INTO enlaces_evaluacion (terapeuta_usuario_id, token, nombre_destino, correo_destino, celular_destino, expira_en, usos_max, tests) VALUES (?,?,?,?,?,?,?,?)")
+              ->execute([$tid, $tok, $nom ?: null, $mail ?: null, $cel ?: null, $expira, $usos, implode(',', $sel)]);
+        } catch (PDOException $e) {
+          $pdo->prepare("INSERT INTO enlaces_evaluacion (terapeuta_usuario_id, token, nombre_destino, correo_destino, celular_destino, expira_en, usos_max) VALUES (?,?,?,?,?,?,?)")
+              ->execute([$tid, $tok, $nom ?: null, $mail ?: null, $cel ?: null, $expira, $usos]);
+        }
+        $nombresTests = implode(', ', array_map(fn($k) => partesEvaluacionCatalogo()[$k], $sel));
+        $lnkE = SITIO_URL . '/bienvenida.php?t=' . $tok;
+        $items[] = ['Evaluación inicial (' . $nombresTests . ')', $lnkE];
+        $cuerpo .= '<h3 style="margin:18px 0 6px">1. Tu evaluación inicial</h3>'
+          . '<p>Entra con el botón: ahí te doy la bienvenida y te cuento cómo será el proceso.</p>'
+          . '<ol><li><strong>Crea tu cuenta</strong> (nombre completo, correo, celular y contraseña).</li>'
+          . '<li><strong>Confirma tu correo</strong> con el mensaje que te llegará.</li>'
+          . '<li><strong>Llena tu ficha</strong> y <strong>haz tus tests</strong>: ' . textoSeguro($nombresTests) . '. Lo que respondas solo lo veo yo.</li></ol>'
+          . botonCorreo($lnkE, 'Leer mi bienvenida y empezar');
+      }
+      if ($conMesa) {
+        $tok = bin2hex(random_bytes(32));
+        $pdo->prepare("INSERT INTO enlaces_mesa (terapeuta_usuario_id, token, nombre_destino, correo_destino, celular_destino, expira_en, usos_max) VALUES (?,?,?,?,?,?,?)")
+            ->execute([$tid, $tok, $nom ?: null, $mail ?: null, $cel ?: null, $expira, $usos]);
+        $lnkM = SITIO_URL . '/mesa-invitacion.php?t=' . $tok;
+        $items[] = ['Mesa sistémica 3D', $lnkM];
+        $cuerpo .= '<h3 style="margin:22px 0 6px">' . ($conEval ? '2. ' : '') . 'Tu mesa sistémica 3D</h3>'
+          . '<p>Un espacio para mirar tu sistema familiar de forma visual y acompañada.</p>'
+          . '<ol><li><strong>Regístrate</strong> con el botón: nombre, edad, sexo, el tema que quieres trabajar, tu correo y una contraseña.</li>'
+          . '<li><strong>Confirma tu correo</strong> con el mensaje que te llegará enseguida (si no lo ves, revisa spam o promociones).</li>'
+          . '<li><strong>Entra a tu mesa:</strong> esperarás un momento en la sala de espera hasta que yo te admita.</li></ol>'
+          . mesaTextoObjetivo()
+          . botonCorreo($lnkM, 'Registrarme y entrar a mi mesa');
+      }
+      $etq = $conEval && $conMesa ? 'evaluación y mesa 3D' : ($conEval ? 'evaluación' : 'mesa 3D');
+      $msg = 'Enlaces creados (' . $etq . '): vencen ' . textoVence($expira) . '.';
+      if ($mail !== '' && !empty($_POST['enviar_correo'])) {
+        $intro = $conEval && $conMesa
+          ? '<p>Gracias por pedir tu proceso: dar este paso es un acto de valentía. Te dejo dos accesos; con la misma cuenta entras a ambos y puedes hacerlos a tu ritmo.</p>'
+          : '<p>Gracias por dar este paso: es un acto de valentía.</p>';
+        $ok = enviarCorreo($mail, $nom ?: $mail, 'Tu ' . $etq . ' — Aprender a Vivir Contigo',
+          '<h2 style="margin-top:0;">Hola' . ($primer ? ', ' . textoSeguro($primer) : '') . '</h2>' . $intro . $cuerpo
+          . '<p style="font-size:13px;color:#6b6480">Estos enlaces son personales y vencen el ' . date('d/m/Y \a \l\a\s H:i', strtotime($expira)) . '.</p>');
+        $msg .= $ok ? ' Correo enviado a ' . $mail . '.' : ' No se pudo enviar el correo: envía los enlaces por WhatsApp.';
+      }
+      $_SESSION['flash'] = ['ok', $msg];
+      $_SESSION['flash_envio'] = ['items' => $items, 'nombre' => $nom, 'cel' => $cel, 'expira' => $expira, 'etq' => $etq];
+    }
   } elseif ($accion === 'mesa_crear') {
     $nom = trim($_POST['nombre'] ?? ''); $mail = trim($_POST['correo'] ?? ''); $cel = trim($_POST['celular'] ?? '');
     $vig = $_POST['vigencia'] ?? '+3 days'; if (!isset($VIGENCIAS[$vig])) $vig = '+3 days';
@@ -127,8 +187,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   }
   header('Location: /portal-terapeuta.php'); exit;
 }
-$flash = $_SESSION['flash'] ?? null; $nuevo = $_SESSION['flash_nuevo'] ?? null; $nuevoMesa = $_SESSION['flash_mesa'] ?? null;
-unset($_SESSION['flash'], $_SESSION['flash_nuevo'], $_SESSION['flash_mesa']);
+$flash = $_SESSION['flash'] ?? null; $nuevo = $_SESSION['flash_nuevo'] ?? null; $nuevoMesa = $_SESSION['flash_mesa'] ?? null; $nuevoEnvio = $_SESSION['flash_envio'] ?? null;
+unset($_SESSION['flash'], $_SESSION['flash_nuevo'], $_SESSION['flash_mesa'], $_SESSION['flash_envio']);
 
 // Enlaces recientes
 try { $pdo->exec("DELETE FROM enlaces_evaluacion WHERE activo = 0 AND usos = 0"); } catch (Throwable $e) { error_log('limpiar enlaces: ' . $e->getMessage()); } // limpia los desactivados de antes
@@ -215,6 +275,18 @@ if ($mesasNuevas): ?>
 
 <?php if ($flash) echo aviso($flash[0], h($flash[1])); ?>
 
+<?php if ($nuevoEnvio): $txtE = ($nuevoEnvio['nombre'] ? 'Hola ' . explode(' ', $nuevoEnvio['nombre'])[0] . ', ' : 'Hola, ') . "soy Carlos de Aprender a Vivir Contigo. Para tu proceso, entra a estos enlaces personales (vencen el " . date('d/m/Y H:i', strtotime($nuevoEnvio['expira'])) . "):"; foreach ($nuevoEnvio['items'] as $it) $txtE .= "\n\n" . $it[0] . ":\n" . $it[1]; ?>
+<div class="card" style="margin-bottom:16px;border:2px solid #F5C343;background:#fffbea">
+  <h2 style="margin-top:0">Listo para enviar: <?= h($nuevoEnvio['etq']) ?></h2>
+  <?php foreach ($nuevoEnvio['items'] as $i => $it): ?>
+    <label class="etq"><?= h($it[0]) ?></label>
+    <div class="fila" style="margin-bottom:8px"><input class="campo" id="env-<?= $i ?>" readonly value="<?= h($it[1]) ?>" onclick="this.select()" style="flex:1;min-width:200px">
+    <button class="btn btn-outline-dark" type="button" onclick="navigator.clipboard.writeText(document.getElementById('env-<?= $i ?>').value);this.textContent='¡Copiado!'">Copiar</button></div>
+  <?php endforeach; ?>
+  <p style="margin-top:10px"><a class="btn btn-primary" target="_blank" rel="noopener" href="<?= h($nuevoEnvio['cel'] ? linkWhatsApp($nuevoEnvio['cel'], $txtE) : 'https://wa.me/?text=' . rawurlencode($txtE)) ?>">Enviar todo por WhatsApp</a></p>
+</div>
+<?php endif; ?>
+
 <?php if ($nuevo): $txt = ($nuevo['nombre'] ? 'Hola ' . explode(' ', $nuevo['nombre'])[0] . ', ' : 'Hola, ') . "soy Carlos de Aprender a Vivir Contigo. Para tu proceso, entra a este enlace personal, crea tu cuenta y llena tu evaluación inicial (una ficha y estos tests: " . ($nuevo['tests'] ?? '') . "). El enlace vence el " . date('d/m/Y H:i', strtotime($nuevo['expira'])) . ":\n" . $nuevo['lnk']; ?>
 <div class="card" style="margin-bottom:16px;border:2px solid #F5C343;background:#fffbea">
   <h2 style="margin-top:0">Tu enlace está listo</h2>
@@ -238,29 +310,46 @@ if ($mesasNuevas): ?>
 <?php endif; ?>
 
 <div class="card" style="margin-bottom:16px">
+  <h2 style="margin-top:0">Enviar al consultante</h2>
+  <p class="mut">Elige qué recibe la persona. Si marcas las dos, le llega un solo mensaje con ambos accesos. Los enlaces son temporales y puedes desactivarlos cuando quieras.</p>
+  <form method="post" id="f-envio">
+    <input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="enviar">
+    <span class="etq">¿Qué quieres enviar?</span>
+    <div class="fila" style="gap:10px;margin:6px 0 4px" id="chips-incluir">
+      <label class="tchip on"><input type="checkbox" name="incluir[]" value="evaluacion" checked><span>📝 Evaluación (ficha y tests)</span></label>
+      <label class="tchip"><input type="checkbox" name="incluir[]" value="mesa"><span>🪐 Mesa sistémica 3D</span></label>
+    </div>
+    <div class="fila" style="margin-top:8px">
+      <div style="flex:1;min-width:180px"><label class="etq" for="n-nom">Nombre (opcional)</label><input class="campo" id="n-nom" name="nombre" maxlength="150"></div>
+      <div style="flex:1;min-width:200px"><label class="etq" for="n-mail">Correo (opcional)</label><input class="campo" id="n-mail" name="correo" type="email" maxlength="190"></div>
+      <div style="flex:1;min-width:160px"><label class="etq" for="n-cel">Celular (opcional)</label><input class="campo" id="n-cel" name="celular" type="tel" maxlength="30"></div>
+    </div>
+    <div style="margin-top:12px" id="bloque-tests">
+      <span class="etq">Tests que enviarás (toca para elegir)</span>
+      <div class="fila" id="chips-tests" style="gap:10px;margin-top:6px">
+        <?php foreach (partesEvaluacionCatalogo() as $k => $t): $on = in_array($k, ['genealogia', 'eneatipo', 'herida'], true); ?>
+          <label class="tchip<?= $on ? ' on' : '' ?>"><input type="checkbox" name="tests[]" value="<?= h($k) ?>"<?= $on ? ' checked' : '' ?>><span><?= h($t) ?></span></label>
+        <?php endforeach; ?>
+      </div>
+      <p class="mut" style="margin:6px 0 0;font-size:13px">La persona solo verá y hará los tests que elijas aquí. La ficha siempre va incluida.</p>
+    </div>
+    <div class="fila" style="margin-top:8px">
+      <div style="flex:1;min-width:180px"><label class="etq" for="n-vig">Los enlaces vencen en</label>
+        <select class="campo" id="n-vig" name="vigencia"><?php foreach ($VIGENCIAS as $v => $t): ?><option value="<?= h($v) ?>"<?= $v === '+3 days' ? ' selected' : '' ?>><?= h($t) ?></option><?php endforeach; ?></select></div>
+      <div style="flex:1;min-width:180px"><label class="etq" for="n-usos">Lo puede usar</label>
+        <select class="campo" id="n-usos" name="usos"><?php foreach ($USOS as $v => $t): ?><option value="<?= $v ?>"><?= h($t) ?></option><?php endforeach; ?></select></div>
+    </div>
+    <label style="display:flex;gap:10px;margin:12px 0;align-items:center"><input type="checkbox" name="enviar_correo" value="1" checked> <span>Enviar también por correo (si escribí un correo)</span></label>
+    <button class="btn btn-primary" type="submit" style="font-size:1.05rem;padding:13px 26px">Crear enlaces y enviar</button>
+  </form>
+</div>
+
+<div class="card" style="margin-bottom:16px">
   <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between">
     <div style="flex:1;min-width:230px"><h2 style="margin:0 0 4px">Mesa sistémica 3D</h2>
       <span class="mut">Coloca figuras, oriéntalas y guarda la constelación. Aquí ves también las mesas de tus consultantes.</span></div>
     <a class="btn btn-primary" href="/mesa-sistemica.php">Entrar a la mesa sistémica</a>
   </div>
-  <h3 style="margin:20px 0 4px">Invitar a un consultante a la mesa</h3>
-  <p class="mut" style="margin-top:0">Genera un enlace temporal. La persona se registra con su correo y deja nombre, edad, sexo y tema a consultar; luego entra a su mesa.</p>
-  <form method="post">
-    <input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_crear">
-    <div class="fila">
-      <div style="flex:1;min-width:180px"><label class="etq" for="m-nom">Nombre (opcional)</label><input class="campo" id="m-nom" name="nombre" maxlength="150"></div>
-      <div style="flex:1;min-width:200px"><label class="etq" for="m-mail">Correo (opcional)</label><input class="campo" id="m-mail" name="correo" type="email" maxlength="190"></div>
-      <div style="flex:1;min-width:160px"><label class="etq" for="m-cel">Celular (opcional)</label><input class="campo" id="m-cel" name="celular" type="tel" maxlength="30"></div>
-    </div>
-    <div class="fila" style="margin-top:8px">
-      <div style="flex:1;min-width:180px"><label class="etq" for="m-vig">El enlace vence en</label>
-        <select class="campo" id="m-vig" name="vigencia"><?php foreach ($VIGENCIAS as $v => $t): ?><option value="<?= h($v) ?>"<?= $v === '+3 days' ? ' selected' : '' ?>><?= h($t) ?></option><?php endforeach; ?></select></div>
-      <div style="flex:1;min-width:180px"><label class="etq" for="m-usos">Lo puede usar</label>
-        <select class="campo" id="m-usos" name="usos"><?php foreach ($USOS as $v => $t): ?><option value="<?= $v ?>"><?= h($t) ?></option><?php endforeach; ?></select></div>
-    </div>
-    <label style="display:flex;gap:10px;margin:12px 0;align-items:center"><input type="checkbox" name="enviar_correo" value="1" checked> <span>Enviar también por correo (si escribí un correo)</span></label>
-    <button class="btn btn-primary" type="submit">Crear invitación a la mesa</button>
-  </form>
   <?php if ($enlacesMesa): ?>
   <h3 style="margin:22px 0 6px">Invitaciones enviadas</h3>
   <div style="overflow-x:auto"><table class="tabla" style="min-width:520px">
@@ -304,36 +393,6 @@ if ($mesasNuevas): ?>
     <?php endforeach; ?>
   </table></div>
   <?php endif; ?>
-</div>
-
-<div class="card" style="margin-bottom:16px">
-  <h2 style="margin-top:0">Enviar una evaluación</h2>
-  <p class="mut">Cada enlace es temporal: vence solo y se puede desactivar cuando quieras.</p>
-  <form method="post">
-    <input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="crear">
-    <div class="fila">
-      <div style="flex:1;min-width:180px"><label class="etq" for="n-nom">Nombre (opcional)</label><input class="campo" id="n-nom" name="nombre" maxlength="150"></div>
-      <div style="flex:1;min-width:200px"><label class="etq" for="n-mail">Correo (opcional)</label><input class="campo" id="n-mail" name="correo" type="email" maxlength="190"></div>
-      <div style="flex:1;min-width:160px"><label class="etq" for="n-cel">Celular (opcional)</label><input class="campo" id="n-cel" name="celular" type="tel" maxlength="30"></div>
-    </div>
-    <div style="margin-top:12px">
-      <span class="etq">Tests que enviarás (toca para elegir)</span>
-      <div class="fila" id="chips-tests" style="gap:10px;margin-top:6px">
-        <?php foreach (partesEvaluacionCatalogo() as $k => $t): $on = in_array($k, ['genealogia', 'eneatipo', 'herida'], true); ?>
-          <label class="tchip<?= $on ? ' on' : '' ?>"><input type="checkbox" name="tests[]" value="<?= h($k) ?>"<?= $on ? ' checked' : '' ?>><span><?= h($t) ?></span></label>
-        <?php endforeach; ?>
-      </div>
-      <p class="mut" style="margin:6px 0 0;font-size:13px">La persona solo verá y hará los tests que elijas aquí. La ficha siempre va incluida.</p>
-    </div>
-    <div class="fila" style="margin-top:8px">
-      <div style="flex:1;min-width:180px"><label class="etq" for="n-vig">El enlace vence en</label>
-        <select class="campo" id="n-vig" name="vigencia"><?php foreach ($VIGENCIAS as $v => $t): ?><option value="<?= h($v) ?>"<?= $v === '+3 days' ? ' selected' : '' ?>><?= h($t) ?></option><?php endforeach; ?></select></div>
-      <div style="flex:1;min-width:180px"><label class="etq" for="n-usos">Lo puede usar</label>
-        <select class="campo" id="n-usos" name="usos"><?php foreach ($USOS as $v => $t): ?><option value="<?= $v ?>"><?= h($t) ?></option><?php endforeach; ?></select></div>
-    </div>
-    <label style="display:flex;gap:10px;margin:12px 0;align-items:center"><input type="checkbox" name="enviar_correo" value="1" checked> <span>Enviar también por correo (si escribí un correo)</span></label>
-    <button class="btn btn-primary" type="submit" style="font-size:1.05rem;padding:13px 26px">Crear enlace temporal</button>
-  </form>
 </div>
 
 <div class="card" style="margin-bottom:16px">
@@ -387,12 +446,19 @@ if ($mesasNuevas): ?>
   <?php endif; ?>
 </div>
 <script>
-document.querySelectorAll('#chips-tests .tchip').forEach(function (l) {
+document.querySelectorAll('#chips-tests .tchip, #chips-incluir .tchip').forEach(function (l) {
   var c = l.querySelector('input');
-  c.addEventListener('change', function () { l.classList.toggle('on', c.checked); });
+  c.addEventListener('change', function () { l.classList.toggle('on', c.checked); refrescar(); });
 });
-document.querySelector('#chips-tests').closest('form').addEventListener('submit', function (e) {
-  if (!this.querySelector('#chips-tests input:checked')) { e.preventDefault(); alert('Elige al menos un test.'); }
+function refrescar() {
+  var ev = document.querySelector('#chips-incluir input[value=evaluacion]').checked;
+  document.getElementById('bloque-tests').style.display = ev ? '' : 'none';
+}
+refrescar();
+document.getElementById('f-envio').addEventListener('submit', function (e) {
+  var f = this, ev = f.querySelector('#chips-incluir input[value=evaluacion]').checked, me = f.querySelector('#chips-incluir input[value=mesa]').checked;
+  if (!ev && !me) { e.preventDefault(); alert('Elige qué enviar: evaluación, mesa 3D o ambas.'); return; }
+  if (ev && !f.querySelector('#chips-tests input:checked')) { e.preventDefault(); alert('Elige al menos un test.'); }
 });
 </script>
 <?php paginaFin();
