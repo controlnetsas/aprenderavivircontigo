@@ -18,6 +18,7 @@ if (!$terapeuta || ($terapeuta['rol'] ?? '') !== 'terapeuta') {
 $pdo = conexionDB();
 prepararBaseEvaluaciones($pdo); // agrega solo las columnas nuevas (sin phpMyAdmin)
 prepararBaseMesaEnlaces($pdo);   // tablas de invitaciones a la mesa
+try { $pdo->exec("ALTER TABLE constelaciones ADD COLUMN cerrada_en DATETIME NULL"); } catch (Throwable $e) { /* ya existe */ }
 $tid = (int)$terapeuta['id'];
 
 function consultantesEsperando(PDO $pdo): array {
@@ -162,6 +163,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $_SESSION['flash'] = ['ok', $msg];
       $_SESSION['flash_mesa'] = ['lnk' => $lnk, 'nombre' => $nom, 'cel' => $cel, 'expira' => $expira];
     }
+  } elseif ($accion === 'mesa_cerrar') {
+    $fid = (int)($_POST['ficha'] ?? 0); $cer = !empty($_POST['cerrar']);
+    $q = $pdo->prepare("SELECT mesa_id FROM fichas_mesa WHERE id = ?"); $q->execute([$fid]); $mid = (int)$q->fetchColumn();
+    if (!$mid) { $_SESSION['flash'] = ['err', 'No encontré esa mesa.']; }
+    else { $pdo->prepare("UPDATE constelaciones SET cerrada_en = " . ($cer ? 'NOW()' : 'NULL') . " WHERE id = ?")->execute([$mid]); $_SESSION['flash'] = ['ok', $cer ? 'Mesa cerrada. Queda guardada para revisarla cuando quieras; puedes reabrirla.' : 'Mesa reabierta.']; }
+  } elseif ($accion === 'mesa_nueva') {
+    // Mesa nueva para el mismo consultante: la anterior se cierra (queda guardada) para que no quede nada pendiente.
+    $fid = (int)($_POST['ficha'] ?? 0);
+    $q = $pdo->prepare("SELECT f.id, f.usuario_id, f.nombre, f.sexo, f.mesa_id FROM fichas_mesa f WHERE f.id = ?"); $q->execute([$fid]); $fr = $q->fetch(PDO::FETCH_ASSOC);
+    if (!$fr) { $_SESSION['flash'] = ['err', 'No encontré a ese consultante.']; }
+    else {
+      $prev = null; $salaPrev = null;
+      if ($fr['mesa_id']) { $qp = $pdo->prepare("SELECT datos FROM constelaciones WHERE id = ?"); $qp->execute([$fr['mesa_id']]); $prev = json_decode((string)$qp->fetchColumn(), true) ?: []; $salaPrev = array_key_exists('sala', $prev) ? $prev['sala'] : null;
+        $pdo->prepare("UPDATE constelaciones SET cerrada_en = COALESCE(cerrada_en, NOW()) WHERE id = ?")->execute([$fr['mesa_id']]); }
+      $n = $pdo->prepare("SELECT COUNT(*) FROM constelaciones WHERE usuario_id = ?"); $n->execute([$fr['usuario_id']]); $num = (int)$n->fetchColumn() + 1;
+      $pn = explode(' ', trim($fr['nombre']))[0];
+      $asp = ['hombre' => 'hombre', 'mujer' => 'mujer'][$fr['sexo']] ?? 'neutro';
+      $datos = json_encode(['figuras' => [['id' => 1, 'rol' => 'yo', 'nombre' => $pn, 'aspecto' => $asp, 'x' => 0, 'z' => 3, 'rot' => 3.142, 'tam' => 1, 'acostado' => false]],
+                            'consultante' => $fr['nombre'], 'notas' => '', 'meet' => '', 'ciego' => false, 'revelado' => false, 'sala' => $salaPrev, 'notas_ter' => ''], JSON_UNESCAPED_UNICODE);
+      $pdo->prepare("INSERT INTO constelaciones (usuario_id, titulo, tema, datos) VALUES (?,?,?,?)")->execute([$fr['usuario_id'], mb_substr('Mesa ' . $num . ' · ' . $pn, 0, 150), 'otro', $datos]);
+      $nuevo = (int)$pdo->lastInsertId();
+      $pdo->prepare("UPDATE fichas_mesa SET mesa_id = ? WHERE id = ?")->execute([$nuevo, $fid]);
+      $_SESSION['flash'] = ['ok', 'Mesa nueva creada para ' . $fr['nombre'] . '. La anterior quedó cerrada y guardada en «Mis mesas».'];
+    }
   } elseif ($accion === 'mesa_reenviar') {
     $fid = (int)($_POST['ficha'] ?? 0);
     $q = $pdo->prepare("SELECT f.nombre, f.mesa_id, u.id uid, u.email, u.email_verificado, u.token_verificacion FROM fichas_mesa f JOIN usuarios u ON u.id = f.usuario_id WHERE f.id = ?"); $q->execute([$fid]); $fr = $q->fetch(PDO::FETCH_ASSOC);
@@ -260,7 +285,7 @@ $q->execute(); $enlaces = $q->fetchAll(PDO::FETCH_ASSOC);
 $enlacesMesa = []; $fichasMesa = [];
 try {
   $enlacesMesa = $pdo->query("SELECT * FROM enlaces_mesa WHERE activo = 1 ORDER BY id DESC LIMIT 30")->fetchAll(PDO::FETCH_ASSOC);
-  $fichasMesa = $pdo->query("SELECT f.*, u.email, u.telefono, u.email_verificado, u.token_verificacion FROM fichas_mesa f JOIN usuarios u ON u.id = f.usuario_id ORDER BY f.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
+  $fichasMesa = $pdo->query("SELECT f.*, u.email, u.telefono, u.email_verificado, u.token_verificacion, c.cerrada_en, (SELECT COUNT(*) FROM constelaciones x WHERE x.usuario_id = f.usuario_id) AS n_mesas FROM fichas_mesa f JOIN usuarios u ON u.id = f.usuario_id LEFT JOIN constelaciones c ON c.id = f.mesa_id ORDER BY f.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
   // cada invitación usada → su ficha, su mesa y si el consultante está esperando en la sala
   $fichaPorEnlace = []; $salaMesa = [];
   foreach ($fichasMesa as $fx) if (!empty($fx['enlace_id']) && empty($fichaPorEnlace[$fx['enlace_id']])) $fichaPorEnlace[$fx['enlace_id']] = $fx;
@@ -463,11 +488,14 @@ if ($mesasNuevas): ?>
       <td><?php if ($f['mesa_id']): $ver = (int)$f['email_verificado'] === 1; $dg = preg_replace('/\D+/', '', (string)$f['telefono']); if (strlen($dg) === 10 && $dg[0] === '3') $dg = '57' . $dg;
         $lkM = $ver ? SITIO_URL . '/mesa-sistemica.php?id=' . (int)$f['mesa_id'] : SITIO_URL . '/confirmar-correo.php?token=' . $f['token_verificacion'];
         $txM = 'Hola ' . explode(' ', trim($f['nombre']))[0] . ', tu mesa sistémica 3D está lista. ' . ($ver ? 'Entra aquí: ' : 'Primero confirma tu correo aquí: ') . $lkM; ?>
+        <div style="margin-bottom:6px"><?= !empty($f['cerrada_en']) ? '<span class="est" style="background:#efeaf8;color:#2c2344">🔒 Mesa cerrada</span>' : '<span class="est e-activo">Mesa abierta</span>' ?><?= (int)$f['n_mesas'] > 1 ? ' <a class="mut" href="/mesa-sistemica.php">' . (int)$f['n_mesas'] . ' mesas en total</a>' : '' ?></div>
         <?php $sf = $salaMesa[(int)$f['mesa_id']] ?? ''; if ($sf === 'esperando'): ?><div style="margin-bottom:6px"><span class="est" style="background:#fff3cf;color:#8a6200">🚪 En sala de espera</span></div>
         <a class="btn btn-primary" href="/mesa-sistemica.php?id=<?= (int)$f['mesa_id'] ?>">Entrar a esta mesa y admitir</a>
         <?php else: ?><a class="btn btn-outline-dark" href="/mesa-sistemica.php?id=<?= (int)$f['mesa_id'] ?>">Abrir su mesa</a><?php endif; ?>
         <?= $sf === 'admitido' ? '<span class="est e-activo">● En la mesa</span>' : '' ?>
         <?php if ($dg || !$ver): ?><a class="btn btn-outline-dark" target="_blank" rel="noopener" href="https://wa.me/<?= h($dg) ?>?text=<?= rawurlencode($txM) ?>">Reenviar por WhatsApp</a><?php endif; ?>
+        <form method="post" style="display:inline"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_cerrar"><input type="hidden" name="ficha" value="<?= (int)$f['id'] ?>"><input type="hidden" name="cerrar" value="<?= empty($f['cerrada_en']) ? 1 : 0 ?>"><button class="btn btn-outline-dark" type="submit"><?= empty($f['cerrada_en']) ? '✔ Cerrar mesa' : 'Reabrir mesa' ?></button></form>
+        <form method="post" style="display:inline" onsubmit="return confirm('Se crea una mesa nueva para este consultante y la actual se cierra (queda guardada). ¿Continuar?')"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_nueva"><input type="hidden" name="ficha" value="<?= (int)$f['id'] ?>"><button class="btn btn-outline-dark" type="submit">＋ Nueva mesa</button></form>
         <form method="post" style="display:inline"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_reenviar"><input type="hidden" name="ficha" value="<?= (int)$f['id'] ?>"><button class="btn btn-outline-dark" type="submit"><?= $ver ? 'Reenviar enlace por correo' : 'Reenviar confirmación de correo' ?></button></form>
       <?php endif; ?></td>
     </tr>

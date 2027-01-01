@@ -78,6 +78,8 @@ try { $pdo->exec("CREATE TABLE IF NOT EXISTS mesa_vista (mesa_id INT NOT NULL PR
 try { $pdo->exec("CREATE TABLE IF NOT EXISTS mesa_vistas (mesa_id INT NOT NULL PRIMARY KEY, visto_en DATETIME NULL) CHARACTER SET utf8mb4"); } catch (Throwable $e) {}
 
 try { $pdo->exec("ALTER TABLE mesa_sala ADD COLUMN vence_en DATETIME NULL"); } catch (Throwable $e) { /* ya existe */ }
+// Mesa cerrada: guardada para revisarla después; el consultante la ve pero no la mueve
+try { $pdo->exec("ALTER TABLE constelaciones ADD COLUMN cerrada_en DATETIME NULL"); } catch (Throwable $e) { /* ya existe */ }
 define('MESA_HORAS_SESION', 3); // vigencia de la mesa después de que el terapeuta admite al consultante
 
 // ¿Esta mesa pide admisión del terapeuta (sala de espera)? Si el terapeuta no lo fijó, aplica a mesas de consultantes invitados o con casillas.
@@ -140,7 +142,7 @@ function mesaPuede($fila, $u, $esT) { return $fila && ($esT || (int)$fila['usuar
 if (isset($_GET['api'])) {
   $api = $_GET['api'];
   if ($api === 'lista') {
-    $sql = "SELECT c.id, c.titulo, c.tema, c.miniatura, c.actualizado_en, c.usuario_id, u.nombre AS dueno, u.rol AS dueno_rol FROM constelaciones c LEFT JOIN usuarios u ON u.id = c.usuario_id"
+    $sql = "SELECT c.id, c.titulo, c.tema, c.miniatura, c.actualizado_en, c.cerrada_en, c.usuario_id, u.nombre AS dueno, u.rol AS dueno_rol FROM constelaciones c LEFT JOIN usuarios u ON u.id = c.usuario_id"
          . ($esTerapeuta ? '' : ' WHERE c.usuario_id = ?') . " ORDER BY c.actualizado_en DESC LIMIT 100";
     $q = $pdo->prepare($sql); $q->execute($esTerapeuta ? [] : [$usuario['id']]);
     $mesas = $q->fetchAll(PDO::FETCH_ASSOC);
@@ -164,7 +166,7 @@ if (isset($_GET['api'])) {
     $meetSala = $bloq ? (string)($dd['meet'] ?? '') : '';
     if (!$esTerapeuta) { $dd = mesaSinSimbolos($dd); $dd = mesaOcultarRoles($dd); if (is_array($dd)) unset($dd['notas_ter']); }
     if ($bloq) $dd = ['figuras' => [], 'ciego' => !empty($dd['ciego']), 'revelado' => false, 'consultante' => '', 'notas' => '', 'meet' => ''];
-    mesaJson(['ahora' => time(), 'id' => (int)$f['id'], 'titulo' => $f['titulo'], 'tema' => $f['tema'], 'dueno' => $f['dueno'], 'mio' => (int)$f['usuario_id'] === (int)$usuario['id'],
+    mesaJson(['ahora' => time(), 'cerrada' => !empty($f['cerrada_en']), 'id' => (int)$f['id'], 'titulo' => $f['titulo'], 'tema' => $f['tema'], 'dueno' => $f['dueno'], 'mio' => (int)$f['usuario_id'] === (int)$usuario['id'],
               'version' => md5($f['datos'] . $f['actualizado_en'] . $f['titulo'] . ($bloq ? 'b' : '')), 'sala' => $sala, 'sala_activa' => $sala['requerida'], 'meet_sala' => $meetSala, 'dueno_email' => $esTerapeuta ? $f['dueno_email'] : null, 'ficha' => $ficha, 'datos' => $dd]);
   }
   if ($api === 'casillas') {
@@ -250,8 +252,9 @@ if (isset($_GET['api'])) {
   }
   if ($api === 'elegir') {
     $mid = (int)($in['id'] ?? 0);
-    $q = $pdo->prepare("SELECT id, usuario_id, datos FROM constelaciones WHERE id = ?"); $q->execute([$mid]); $m = $q->fetch(PDO::FETCH_ASSOC);
+    $q = $pdo->prepare("SELECT id, usuario_id, datos, cerrada_en FROM constelaciones WHERE id = ?"); $q->execute([$mid]); $m = $q->fetch(PDO::FETCH_ASSOC);
     if (!mesaPuede($m, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
+    if (!$esTerapeuta && !empty($m['cerrada_en'])) mesaJson(['error' => 'Esta mesa está cerrada.'], 403);
     $asp = (string)($in['aspecto'] ?? ''); if (!in_array($asp, mesaAspectos(), true)) mesaJson(['error' => 'Personaje no válido'], 400);
     if (!$esTerapeuta) { $sl = mesaSala($pdo, $m, json_decode($m['datos'], true) ?: [], false); if ($sl['requerida'] && $sl['estado'] !== 'admitido') mesaJson(['error' => 'Tu terapeuta aún no te ha admitido a la mesa.'], 403); }
     $q = $pdo->prepare("SELECT * FROM mesa_casillas WHERE mesa_id = ? AND estado = 'autorizada' ORDER BY numero, id LIMIT 1"); $q->execute([$mid]); $c = $q->fetch(PDO::FETCH_ASSOC);
@@ -284,6 +287,14 @@ if (isset($_GET['api'])) {
     $pdo->prepare("UPDATE mesa_solicitudes SET estado = ?, atendida_en = NOW() WHERE id = ? AND mesa_id = ?")->execute([$est, (int)($in['sid'] ?? 0), (int)($in['id'] ?? 0)]);
     mesaJson(['ok' => true]);
   }
+  if ($api === 'cerrar') {
+    if (!$esTerapeuta) mesaJson(['error' => 'Solo el terapeuta puede cerrar o reabrir una mesa.'], 403);
+    $mid = (int)($in['id'] ?? 0);
+    $q = $pdo->prepare("SELECT id, usuario_id FROM constelaciones WHERE id = ?"); $q->execute([$mid]); $f = $q->fetch(PDO::FETCH_ASSOC);
+    if (!mesaPuede($f, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
+    $pdo->prepare("UPDATE constelaciones SET cerrada_en = " . (!empty($in['cerrar']) ? "NOW()" : "NULL") . " WHERE id = ?")->execute([$mid]);
+    mesaJson(['ok' => true, 'cerrada' => !empty($in['cerrar'])]);
+  }
   if ($api === 'borrar') {
     if (!$esTerapeuta) mesaJson(['error' => 'Solo el terapeuta puede borrar una mesa.'], 403);
     $q = $pdo->prepare("SELECT id, usuario_id FROM constelaciones WHERE id = ?"); $q->execute([(int)($in['id'] ?? 0)]); $f = $q->fetch(PDO::FETCH_ASSOC);
@@ -300,8 +311,9 @@ if (isset($_GET['api'])) {
     $id = (int)($in['id'] ?? 0);
     $previo = null;
     if ($id) {
-      $q = $pdo->prepare("SELECT id, usuario_id, datos FROM constelaciones WHERE id = ?"); $q->execute([$id]); $previo = $q->fetch(PDO::FETCH_ASSOC);
+      $q = $pdo->prepare("SELECT id, usuario_id, datos, cerrada_en FROM constelaciones WHERE id = ?"); $q->execute([$id]); $previo = $q->fetch(PDO::FETCH_ASSOC);
       if (!mesaPuede($previo, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
+      if (!$esTerapeuta && !empty($previo['cerrada_en'])) mesaJson(['error' => 'Esta mesa está cerrada. Puedes verla, pero solo tu terapeuta puede cambiarla o reabrirla.'], 403);
     }
     $dPrev = $previo ? (json_decode($previo['datos'], true) ?: []) : [];
     if ($previo && !$esTerapeuta) { $sl = mesaSala($pdo, $previo, $dPrev, false); if ($sl['requerida'] && $sl['estado'] !== 'admitido') mesaJson(['error' => 'Tu terapeuta aún no te ha admitido a la mesa.'], 403); }
@@ -434,6 +446,15 @@ body:not(.vista-ter) .solo-ter{display:none!important}body.vista-ter .solo-con{d
 .m-panel input[type=text],.m-panel input[type=email],.m-panel input:not([type]),.m-panel select,.m-panel textarea{width:100%;padding:10px 12px;border:1.5px solid #d9cfbd;border-radius:10px;font:inherit;font-size:15px;background:#fff}
 .m-panel input:focus,.m-panel select:focus,.m-panel textarea:focus{outline:none;border-color:var(--oro);box-shadow:0 0 0 3px rgba(245,195,67,.35)}
 .m-roles{display:flex;flex-wrap:wrap;gap:8px}
+.m-modal{position:fixed;inset:0;background:rgba(33,26,51,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px}.m-modal[hidden]{display:none!important}
+.m-modal-caja{background:#fff;border-radius:18px;max-width:440px;width:100%;padding:22px 22px 18px;box-shadow:0 18px 60px rgba(0,0,0,.35)}
+.m-modal-caja h3{margin:0 0 8px;font:700 18px Poppins,Arial,sans-serif;color:#211A33}.m-modal-caja p{margin:0 0 16px;color:#4a4560;line-height:1.5;font-size:14.5px}
+.m-modal-b{display:flex;flex-direction:column;gap:8px}.m-modal-b button{border-radius:12px;padding:12px 14px;font:600 14px Poppins,Arial,sans-serif;cursor:pointer;border:2px solid #211A33;background:#fff;color:#211A33}
+.m-modal-b button.pri{background:#F5C343;border-color:#F5C343}.m-modal-b button.txt{border-color:transparent;color:#7b7590;font-weight:500}
+body.vista-con .m-modal-b button.pri{background:#C2607D;border-color:#C2607D;color:#fff}
+.m-cerrada{background:#efeaf8;border:1px solid #cfc6e6;border-radius:12px;padding:10px 12px;margin-bottom:10px;display:flex;flex-direction:column;gap:6px;font-size:13.5px;color:#2c2344}.m-cerrada[hidden]{display:none!important}
+.m-card .cer{display:inline-block;background:#efeaf8;color:#2c2344;border-radius:10px;padding:2px 8px;font-size:12px;margin-top:4px}
+.m-tabs{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap}.m-tabs button{border:2px solid #211A33;background:#fff;color:#211A33;border-radius:20px;padding:6px 14px;font:600 13px Poppins,Arial,sans-serif;cursor:pointer}.m-tabs button.on{background:#211A33;color:#fff}
 .m-sub-sim{margin:14px 0 8px;font:600 13px Poppins,Arial,sans-serif;color:#7a5200}
 .m-rol{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1.5px solid #d9cfbd;border-radius:22px;padding:7px 13px;font:500 13.5px Poppins,Arial,sans-serif;cursor:pointer}
 .m-rol i{width:12px;height:12px;border-radius:50%;display:inline-block}.m-rol:hover{border-color:var(--azul);background:#fbf6ea}
@@ -517,15 +538,18 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     <p>Un espacio para ver tu familia desde afuera: elige personajes, colócalos, gíralos hacia donde miran y juega con el tamaño. Tu terapeuta puede abrir tu mesa y trabajarla contigo en sesión.</p>
     </div>
 <?php endif; ?>
+  <div id="m-tabs" class="m-tabs" hidden></div>
   <div id="m-grid" class="m-grid"><p class="m-mut">Cargando…</p></div>
   <p class="m-aviso">Este ejercicio es complementario: no es un tratamiento psicológico ni sustituye un acompañamiento profesional.</p>
 </main>
 <?php else: ?>
+<div id="m-modal" class="m-modal" hidden><div class="m-modal-caja" role="dialog" aria-modal="true" aria-labelledby="m-modal-t"><h3 id="m-modal-t"></h3><p id="m-modal-p"></p><div id="m-modal-b" class="m-modal-b"></div></div></div>
 <main class="m-editor">
   <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><button type="button" id="m-aviso-flot" class="solo-ter" hidden></button><div id="m-aviso-con" class="solo-con" hidden></div><div id="m-presencia" class="solo-ter" hidden></div><div id="m-admision" class="solo-ter" hidden></div><div id="m-pad" class="m-pad" hidden aria-label="Mover la figura seleccionada"><button type="button" id="p-des" class="p-h" aria-label="Deshacer">↶</button><button type="button" data-d="0,1" aria-label="Adelante">▲</button><button type="button" id="p-reh" class="p-h" aria-label="Rehacer">↷</button><button type="button" data-d="-1,0" aria-label="Izquierda">◀</button><button type="button" data-d="1,0" aria-label="Derecha">▶</button><button type="button" data-d="0,-1" aria-label="Atrás">▼</button><small>Mover</small></div><div id="m-vista-con" class="solo-con" hidden><span>📡 Tu terapeuta te muestra su vista</span><button type="button" id="m-vista-off">Ver a mi manera</button></div><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
     <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label class="solo-vivo solo-ter"><input type="checkbox" id="v-vivo" checked> En vivo <small id="m-vivo-txt" class="m-mut">Cambios compartidos al instante</small></label><button type="button" id="v-inicial">Vista inicial</button><button type="button" id="v-acercar">Acercar a las figuras</button><button type="button" id="v-deshacer" title="Deshacer el último movimiento (Ctrl+Z)" disabled>↶ Deshacer</button><button type="button" id="v-rehacer" title="Rehacer (Ctrl+Y)" disabled>↷ Rehacer</button><label class="solo-ter m-compartir"><input type="checkbox" id="v-compartir"> 📡 Compartir mi vista con el consultante</label><label class="solo-ter"><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label class="solo-ter"><input type="checkbox" id="v-nombres" checked> Nombres</label><label class="solo-ter"><input type="checkbox" id="v-galeria" checked> Personajes</label><label class="solo-ter"><input type="checkbox" id="v-simples"> Figuras simples</label></div>
     <div class="m-leyenda" style="padding:0 14px 8px;background:#fff"><span><i style="background:#F5C343"></i>Adelante</span><span><i style="background:#5b7fb5"></i>Atrás</span><span><i style="background:#C2607D"></i>Derecha</span><span><i style="background:#5aa469"></i>Izquierda</span></div></section>
   <aside class="m-panel">
+    <div id="m-cerrada-aviso" class="m-cerrada" hidden><b>🔒 Mesa cerrada</b><span>Quedó guardada para revisarla cuando quieras.<span class="solo-con"> Solo tu terapeuta puede cambiarla.</span></span><button type="button" class="m-btn m-sec solo-ter" id="m-reabrir">Reabrir mesa</button></div>
     <div class="m-bloque solo-ter" id="m-casillas"><h2>Representantes por números</h2>
       <p class="m-mut">Crea una casilla por cada persona de la constelación. Al crearla, el consultante recibe el aviso para elegir su personaje y ubicarlo en la mesa.</p>
       <div class="cs-nueva"><select id="cs-rol" aria-label="Rol"></select><input id="cs-nombre" autocomplete="off" maxlength="40" placeholder="Nombre (opcional)" aria-label="Nombre"><button type="button" class="av-ok" id="cs-add">+ Casilla</button></div>
@@ -567,7 +591,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     <div class="m-bloque solo-con m-guia"><b>Cómo usar tu mesa</b><ol><li>Tu terapeuta te avisará cuando puedas elegir el personaje de cada representante.</li><li>Elígelo a la izquierda y aparecerá en la mesa.</li><li>Luego arrástralo (o usa las flechas) al lugar donde lo sientes. Si quieres, puedes cambiarle el personaje tocando otro.</li><li>Tu mesa se guarda sola: tu terapeuta la ve en vivo.</li></ol></div>
     <div class="m-bloque solo-con" id="m-elec"><h2>Mis representantes</h2><p class="m-mut" id="cs-vacio">Tu terapeuta irá creando tus representantes uno por uno. Te avisaremos aquí cuando sea el momento de elegir un personaje.</p><div id="m-elec-lista"></div></div></div>
     <div class="m-bloque"><label for="m-notas">Notas de la mesa</label><textarea id="m-notas" rows="3" maxlength="2000" placeholder="Lo que sentiste o notaste al ver la mesa"></textarea></div>
-    <div class="m-acciones"><button type="button" class="m-btn solo-ter" id="m-guardar">Guardar mesa</button><button type="button" class="m-btn m-sec" id="m-imagen">Descargar imagen</button><button type="button" class="m-btn m-sec solo-ter" id="m-diagrama">Descargar diagrama</button><button type="button" class="m-btn m-sec solo-ter" id="m-borrar" hidden>Borrar mesa</button></div>
+    <div class="m-acciones"><button type="button" class="m-btn solo-ter" id="m-guardar">Guardar mesa</button><button type="button" class="m-btn m-sec" id="m-imagen">Descargar imagen</button><button type="button" class="m-btn m-sec solo-ter" id="m-diagrama">Descargar diagrama</button><button type="button" class="m-btn m-sec solo-ter" id="m-cerrar">✔ Cerrar mesa</button><button type="button" class="m-btn m-sec solo-ter" id="m-nueva">＋ Nueva mesa</button><button type="button" class="m-btn m-sec solo-ter" id="m-borrar" hidden>Borrar mesa</button></div>
     <p id="m-msg" class="m-msg" role="status"></p>
     <p class="m-aviso">Ejercicio complementario. Las frases son apoyo para reflexionar y no sustituyen un acompañamiento terapéutico.</p>
   </aside>
@@ -599,7 +623,15 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     api('lista').then(function (j) {
       grid.textContent = '';
       if (!j.mesas.length) { grid.appendChild(el('p', 'm-mut', CFG.esTerapeuta ? 'Aún no tienes mesas. Crea la primera con el botón de arriba.' : 'Tu terapeuta te enviará la invitación a tu mesa. Cuando la recibas, aparecerá aquí.')); return; }
-      j.mesas.forEach(function (m) {
+      var nCer = j.mesas.filter(function (m) { return m.cerrada_en; }).length, filtro = 'abiertas', tabs = document.getElementById('m-tabs');
+      function pintarLista() {
+        grid.textContent = '';
+        if (nCer) { tabs.hidden = false; tabs.textContent = ''; [['abiertas', 'Abiertas (' + (j.mesas.length - nCer) + ')'], ['cerradas', 'Cerradas (' + nCer + ')'], ['todas', 'Todas (' + j.mesas.length + ')']].forEach(function (t) { var b = el('button', t[0] === filtro ? 'on' : '', t[1]); b.type = 'button'; b.addEventListener('click', function () { filtro = t[0]; pintarLista(); }); tabs.appendChild(b); }); }
+        var vis = j.mesas.filter(function (m) { return filtro === 'todas' || (filtro === 'cerradas') === !!m.cerrada_en; });
+        if (!vis.length) grid.appendChild(el('p', 'm-mut', filtro === 'cerradas' ? 'No hay mesas cerradas.' : 'No hay mesas abiertas. Las cerradas están en la pestaña «Cerradas».'));
+        vis.forEach(pintarMesa);
+      }
+      function pintarMesa(m) {
         var a = el('a', 'm-card'); a.href = '/mesa-sistemica.php?id=' + m.id;
         var th = el('div', 'th'); if (m.miniatura) th.style.backgroundImage = 'url("' + m.miniatura + '")'; else th.textContent = 'Sin vista previa';
         var inn = el('div', 'in'); inn.appendChild(el('b', '', m.titulo));
@@ -607,8 +639,10 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
         if (CFG.esTerapeuta && m.dueno) inn.appendChild(el('span', '', 'De: ' + m.dueno));
         if (m.nueva) inn.appendChild(el('span', 'pen', '🆕 Mesa nueva'));
         if (m.pendientes) inn.appendChild(el('span', 'pen', '🔔 ' + m.pendientes + (m.pendientes === 1 ? ' figura por agregar' : ' figuras por agregar')));
+        if (m.cerrada_en) inn.appendChild(el('span', 'cer', '🔒 Cerrada · ' + fechaCorta(m.cerrada_en)));
         a.appendChild(th); a.appendChild(inn); grid.appendChild(a);
-      });
+      }
+      pintarLista();
     }).catch(function (e) { grid.textContent = ''; grid.appendChild(el('p', 'm-mut', e.message)); });
     return;
   }
@@ -1028,8 +1062,8 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   // Bloqueo: el consultante mueve cada figura hasta 10 min después de su último movimiento; después solo el terapeuta.
   var LIM_MOV = 600;
   function ahoraS() { return Date.now() / 1000 + (state.desfase || 0); }
-  function bloqueada(f) { return !!(f && !CFG.esTerapeuta && f.mov && ahoraS() - f.mov > LIM_MOV); }
-  function avisoBloqueo() { mensaje('Esta figura ya quedó fija: pasaron 10 minutos desde su último movimiento. Solo tu terapeuta puede moverla.', true); }
+  function bloqueada(f) { return !!(f && !CFG.esTerapeuta && (state.cerrada || (f.mov && ahoraS() - f.mov > LIM_MOV))); }
+  function avisoBloqueo() { if (state.cerrada) { mensaje('Esta mesa está cerrada: puedes verla, pero solo tu terapeuta puede cambiarla.', true); return; } mensaje('Esta figura ya quedó fija: pasaron 10 minutos desde su último movimiento. Solo tu terapeuta puede moverla.', true); }
   function porId(id) { for (var i = 0; i < state.figuras.length; i++) if (state.figuras[i].id === id) return state.figuras[i]; return null; }
   function refrescarEtiqueta(f) {
     var o = objs[f.id]; o.grupo.remove(o.sprite); o.sprite.material.map.dispose(); o.sprite.material.dispose();
@@ -1526,7 +1560,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   function marcar() { state.sucio = true; if (state.vivo && state.id && !state.previa) { clearTimeout(autoT); autoT = setTimeout(function () { if (state.sucio && !arrastre) guardar(true); else if (state.sucio) autoT = setTimeout(function () { guardar(true); }, 1500); }, 2500); } }
   // Sincronización en vivo: trae los cambios que hizo la otra persona
   function aplicarRemoto(j) {
-    var d = j.datos || {}, selPrev = state.sel; if (j.ahora) state.desfase = j.ahora - Date.now() / 1000;
+    var d = j.datos || {}, selPrev = state.sel; if (j.ahora) state.desfase = j.ahora - Date.now() / 1000; state.cerrada = !!j.cerrada; pintarCerrada();
     Object.keys(objs).forEach(function (k) { figGrupo.remove(objs[k].grupo); delete objs[k]; });
     state.figuras = []; state.sig = 1;
     state.ciego = !!d.ciego; state.revelado = !!d.revelado;
@@ -1689,6 +1723,75 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       if (!state.id || !confirm('¿Borrar esta mesa para siempre?')) return;
       api('borrar', { cuerpo: { id: state.id } }).then(function () { state.sucio = false; location.href = '/mesa-sistemica.php'; }).catch(function (e) { mensaje(e.message, true); });
     });
+    // ---------- cerrar mesa, mesa nueva y aviso al salir ----------
+    function modal(titulo, texto, botones) {
+      $('m-modal-t').textContent = titulo; $('m-modal-p').textContent = texto; var cont = $('m-modal-b'); cont.textContent = '';
+      botones.forEach(function (b) { var x = el('button', b.c || '', b.t); x.type = 'button'; x.addEventListener('click', function () { $('m-modal').hidden = true; if (b.f) b.f(); }); cont.appendChild(x); });
+      $('m-modal').hidden = false; var pri = cont.querySelector('.pri'); if (pri) pri.focus();
+    }
+    $('m-modal').addEventListener('click', function (e) { if (e.target === this) this.hidden = true; });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('m-modal').hidden) $('m-modal').hidden = true; });
+    window.pintarCerrada = pintarCerrada;
+    function pintarCerrada() {
+      $('m-cerrada-aviso').hidden = !state.cerrada; $('m-cerrar').hidden = !!state.cerrada;
+      if (state.cerrada && !CFG.esTerapeuta) { document.body.classList.add('mesa-cerrada'); }
+    }
+    // Guarda si hace falta; resuelve true si quedó guardada
+    function asegurarGuardada() {
+      if (!state.id && !state.figuras.length) return Promise.resolve(true);
+      if (!state.sucio && state.id) return Promise.resolve(true);
+      return Promise.resolve(guardar(true)).then(function () { return !!state.id && !state.sucio; });
+    }
+    function ir(url) { state.sucio = false; location.href = url; }
+    function cerrarMesa(destino) {
+      asegurarGuardada().then(function (ok) {
+        if (!ok) { mensaje('No se pudo guardar la mesa. Revisa el título e inténtalo de nuevo.', true); return; }
+        if (!state.id) { ir(destino); return; }
+        return api('cerrar', { cuerpo: { id: state.id, cerrar: 1 } }).then(function () { state.cerrada = true; ir(destino); });
+      }).catch(function (e) { mensaje(e.message, true); });
+    }
+    function guardarYIr(destino) {
+      asegurarGuardada().then(function (ok) { if (ok) ir(destino); else mensaje('No se pudo guardar la mesa. Revisa el título e inténtalo de nuevo.', true); });
+    }
+    $('m-cerrar').addEventListener('click', function () {
+      if (state.previa) return;
+      modal('¿Cerrar esta mesa?', 'Se guarda y queda en «Mis mesas» como Cerrada, para que la revises cuando quieras. El consultante podrá verla pero no moverla, y tú puedes reabrirla en cualquier momento.', [
+        { t: 'Cerrar y volver a mis mesas', c: 'pri', f: function () { cerrarMesa('/mesa-sistemica.php'); } },
+        { t: 'Cerrar y crear una mesa nueva', f: function () { cerrarMesa('/mesa-sistemica.php?id=0'); } },
+        { t: 'Cancelar', c: 'txt' }]);
+    });
+    $('m-nueva').addEventListener('click', function () {
+      if (state.previa) return;
+      if (state.cerrada || (!state.id && !state.figuras.length)) { ir('/mesa-sistemica.php?id=0'); return; }
+      modal('Crear una mesa nueva', 'Esta mesa no se pierde: se guarda y la encuentras en «Mis mesas». ¿La dejas abierta o la cierras?', [
+        { t: 'Cerrar esta mesa y crear la nueva', c: 'pri', f: function () { cerrarMesa('/mesa-sistemica.php?id=0'); } },
+        { t: 'Guardar (queda abierta) y crear la nueva', f: function () { guardarYIr('/mesa-sistemica.php?id=0'); } },
+        { t: 'Cancelar', c: 'txt' }]);
+    });
+    $('m-reabrir').addEventListener('click', function () {
+      api('cerrar', { cuerpo: { id: state.id, cerrar: 0 } }).then(function () { state.cerrada = false; pintarCerrada(); mensaje('Mesa reabierta.'); }).catch(function (e) { mensaje(e.message, true); });
+    });
+    // Aviso al salir (Mis mesas / Volver / Cerrar sesión)
+    function salirConAviso(url) {
+      if (state.previa) { ir(url); return; }
+      var sinNada = !state.id && !state.figuras.length;
+      if (sinNada) { ir(url); return; }
+      if (!CFG.esTerapeuta) {
+        if (state.cerrada) { ir(url); return; }
+        modal('Guarda tu mesa', 'Tu mesa se guarda para que puedas revisarla después desde «Mis mesas». ¿Guardamos y salimos?', [
+          { t: 'Guardar y salir', c: 'pri', f: function () { guardarYIr(url); } },
+          { t: 'Seguir en la mesa', c: 'txt' }]);
+        return;
+      }
+      if (state.cerrada) { if (state.sucio) guardarYIr(url); else ir(url); return; }
+      var b = [{ t: 'Cerrar la mesa y salir', c: 'pri', f: function () { cerrarMesa(url); } }, { t: 'Guardar y salir (la mesa queda abierta)', f: function () { guardarYIr(url); } }];
+      if (state.sucio) b.push({ t: 'Salir sin guardar', f: function () { ir(url); } });
+      b.push({ t: 'Seguir en la mesa', c: 'txt' });
+      modal(state.sucio ? 'Tienes cambios sin guardar' : 'Antes de salir', 'Guarda la mesa para poder revisarla después. Si ya terminaste con este consultante, ciérrala para que no quede pendiente; si no, déjala abierta y sigues cuando quieras.', b);
+    }
+    document.querySelectorAll('header.m-top nav a[href]').forEach(function (a) {
+      a.addEventListener('click', function (e) { if (e.ctrlKey || e.metaKey || e.shiftKey || e.button > 0) return; e.preventDefault(); salirConAviso(a.getAttribute('href')); });
+    });
     window.addEventListener('beforeunload', function (e) { if (state.sucio) { e.preventDefault(); e.returnValue = ''; } });
 
     if (state.id) {
@@ -1696,7 +1799,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
         $('m-titulo').value = j.titulo; $('m-tema').value = j.tema; $('m-cons').value = (j.datos && j.datos.consultante) || ''; $('m-notas').value = (j.datos && j.datos.notas) || ''; $('m-notas-ter').value = (j.datos && j.datos.notas_ter) || ''; $('m-meet').value = (j.datos && j.datos.meet) || ''; actualizaMeet();
         state.ciego = !!j.datos.ciego; state.revelado = !!j.datos.revelado; $('m-ciego').checked = state.ciego; $('m-revelado').checked = state.revelado;
         $('m-fila-rev').hidden = !state.ciego; $('m-ciego-aviso').hidden = !oculto(); $('m-b-roles').hidden = oculto();
-        if (j.ahora) state.desfase = j.ahora - Date.now() / 1000; (j.datos.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); }); setTimeout(function () { vistaInicial(true); }, 300); iniciarAvisos(); state.version = j.version || ''; state.meetSala = j.meet_sala || ''; $('m-sala-on').checked = !!j.sala_activa; pintarSala(j.sala);
+        if (j.ahora) state.desfase = j.ahora - Date.now() / 1000; state.cerrada = !!j.cerrada; pintarCerrada(); (j.datos.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); }); setTimeout(function () { vistaInicial(true); }, 300); iniciarAvisos(); state.version = j.version || ''; state.meetSala = j.meet_sala || ''; $('m-sala-on').checked = !!j.sala_activa; pintarSala(j.sala);
         refrescarEtiquetas();
         if (CFG.esTerapeuta && !j.mio) $('m-email').value = j.dueno_email || '';
         if (j.ficha && j.ficha.nombre) { // el nombre del consultante sale de sus datos de registro
