@@ -117,8 +117,8 @@ function mesaTemas() {
           'salud' => 'Salud o síntoma', 'dinero' => 'Dinero y abundancia', 'otro' => 'Otro tema'];
 }
 function mesaRoles() { return ['yo','padre','madre','hermano','hermana','pareja','hijo','hija','abuelo','abuela','tio','tia','adulto','nino','fallecido','excluido','aborto','culpa','sintoma','otro']; }
-// Lugar de llegada: franja al borde de la mesa (9 por fila), mirando al centro. Mismo tamaño que el resto (tam 1).
-function mesaPosBorde(int $k): array { $f = intdiv($k, 9); $c = $k % 9; $x = -8 + $c * 2.0; $z = 10.0 - $f * 1.6; return [round($x, 2), round($z, 2), round(atan2(-$x, -$z), 3)]; }
+// Lugar de llegada: franja FUERA de la mesa, frente a ella (9 por fila), mirando al centro. Mismo tamaño que el resto (tam 1).
+function mesaPosBorde(int $k): array { $f = intdiv($k, 9); $c = $k % 9; $x = -8 + $c * 2.0; $z = 13.4 + $f * 1.6; return [round($x, 2), round($z, 2), round(atan2(-$x, -$z), 3)]; }
 function mesaAspectos() { return ['hombre','mujer','abuelo','abuela','joven_m','joven_f','nino','nina','bebe','neutro']; }
 // Una figura sin el rol real (lo que ve el consultante cuando el terapeuta eligió "a ciegas")
 function mesaOcultarRoles($datos) {
@@ -311,7 +311,7 @@ if (isset($_GET['api'])) {
       else { if (!in_array($f['rol'] ?? '', mesaRoles(), true)) continue; $rol = $f['rol']; $nombre = mb_substr(trim((string)($f['nombre'] ?? '')), 0, 40); }
       $asp = (string)($f['aspecto'] ?? ''); if (!in_array($asp, mesaAspectos(), true)) $asp = 'neutro';
       $fig[] = ['id' => $fid, 'rol' => $rol, 'nombre' => $nombre, 'aspecto' => $asp,
-        'x' => max(-12, min(12, round((float)($f['x'] ?? 0), 3))), 'z' => max(-12, min(12, round((float)($f['z'] ?? 0), 3))),
+        'x' => max(-16, min(16, round((float)($f['x'] ?? 0), 3))), 'z' => max(-16, min(16, round((float)($f['z'] ?? 0), 3))),
         'rot' => round(fmod((float)($f['rot'] ?? 0), 6.2832), 3),
         'tam' => max(0.5, min(1.8, round((float)($f['tam'] ?? 1), 2))), 'acostado' => !empty($f['acostado']),
         'num' => max(0, min(99, (int)(($rolesPrev[$fid]['num'] ?? null) !== null ? $rolesPrev[$fid]['num'] : ($f['num'] ?? 0))))];
@@ -491,13 +491,13 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
 <?php else: ?>
 <main class="m-editor">
   <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><button type="button" id="m-aviso-flot" class="solo-ter" hidden></button><div id="m-aviso-con" class="solo-con" hidden></div><div id="m-presencia" class="solo-ter" hidden></div><div id="m-admision" class="solo-ter" hidden></div><div id="m-pad" class="m-pad" hidden aria-label="Mover la figura seleccionada"><button type="button" id="p-des" class="p-h" aria-label="Deshacer">↶</button><button type="button" data-d="0,1" aria-label="Adelante">▲</button><button type="button" id="p-reh" class="p-h" aria-label="Rehacer">↷</button><button type="button" data-d="-1,0" aria-label="Izquierda">◀</button><button type="button" data-d="1,0" aria-label="Derecha">▶</button><button type="button" data-d="0,-1" aria-label="Atrás">▼</button><small>Mover</small></div><div id="m-vista-con" class="solo-con" hidden><span>📡 Tu terapeuta te muestra su vista</span><button type="button" id="m-vista-off">Ver a mi manera</button></div><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
-    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label class="solo-vivo solo-ter"><input type="checkbox" id="v-vivo" checked> En vivo <small id="m-vivo-txt" class="m-mut">Cambios compartidos al instante</small></label><button type="button" id="v-acercar">Acercar a las figuras</button><button type="button" id="v-deshacer" title="Deshacer el último movimiento (Ctrl+Z)" disabled>↶ Deshacer</button><button type="button" id="v-rehacer" title="Rehacer (Ctrl+Y)" disabled>↷ Rehacer</button><label class="solo-ter m-compartir"><input type="checkbox" id="v-compartir"> 📡 Compartir mi vista con el consultante</label><label class="solo-ter"><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label class="solo-ter"><input type="checkbox" id="v-nombres" checked> Nombres</label><label class="solo-ter"><input type="checkbox" id="v-galeria" checked> Personajes</label><label class="solo-ter"><input type="checkbox" id="v-simples"> Figuras simples</label></div>
+    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label class="solo-vivo solo-ter"><input type="checkbox" id="v-vivo" checked> En vivo <small id="m-vivo-txt" class="m-mut">Cambios compartidos al instante</small></label><button type="button" id="v-inicial">Vista inicial</button><button type="button" id="v-acercar">Acercar a las figuras</button><button type="button" id="v-deshacer" title="Deshacer el último movimiento (Ctrl+Z)" disabled>↶ Deshacer</button><button type="button" id="v-rehacer" title="Rehacer (Ctrl+Y)" disabled>↷ Rehacer</button><label class="solo-ter m-compartir"><input type="checkbox" id="v-compartir"> 📡 Compartir mi vista con el consultante</label><label class="solo-ter"><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label class="solo-ter"><input type="checkbox" id="v-nombres" checked> Nombres</label><label class="solo-ter"><input type="checkbox" id="v-galeria" checked> Personajes</label><label class="solo-ter"><input type="checkbox" id="v-simples"> Figuras simples</label></div>
     <div class="m-leyenda" style="padding:0 14px 8px;background:#fff"><span><i style="background:#F5C343"></i>Adelante</span><span><i style="background:#5b7fb5"></i>Atrás</span><span><i style="background:#C2607D"></i>Derecha</span><span><i style="background:#5aa469"></i>Izquierda</span></div></section>
   <aside class="m-panel">
     <div class="m-bloque solo-ter" id="m-casillas"><h2>Representantes por números</h2>
       <p class="m-mut">Crea una casilla por cada persona de la constelación. Cuando autorices una, el consultante recibe el aviso para elegir su personaje y ubicarlo en la mesa.</p>
       <div class="cs-nueva"><select id="cs-rol" aria-label="Rol"></select><input id="cs-nombre" autocomplete="off" maxlength="40" placeholder="Nombre (opcional)" aria-label="Nombre"><button type="button" class="av-ok" id="cs-add">+ Casilla</button></div>
-      <button type="button" class="av-no" id="cs-yo" style="width:100%;margin-top:6px">＋ Figura del consultante (se coloca al borde de la mesa)</button>
+      <button type="button" class="av-no" id="cs-yo" style="width:100%;margin-top:6px">＋ Figura del consultante (aparece afuera, a un lado de la mesa)</button>
       <div id="cs-lista"></div></div>
     <div class="m-bloque solo-ter" id="m-avisos" hidden><h2>🔔 El consultante eligió figuras</h2><p class="m-mut">Agrégalas a la mesa con el rol que corresponda.</p><div id="m-avisos-lista"></div></div>
     <div class="m-bloque"><label for="m-titulo">Título de la mesa</label><input id="m-titulo" autocomplete="off" maxlength="150" placeholder="Ej.: Mi familia de origen">
@@ -837,6 +837,15 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     objetivoTar = tg; objetivoCam = tg.clone().add(dir.multiplyScalar(8.5));
   }
   // Encuadra la cámara sobre las figuras para que se aprecien bien
+  // Vista inicial fija: la mesa de frente, alineada a la pantalla, con la zona de llegada visible (se puede volver a ella cuando se quiera)
+  function vistaInicial(directo) {
+    if (!controls) return;
+    var vf = camera.fov * Math.PI / 180, asp = camera.aspect || 1, hf = 2 * Math.atan(Math.tan(vf / 2) * asp);
+    var d = Math.max(14.5 / Math.tan(hf / 2), 17.5 / Math.tan(vf / 2)) * 1.06; d = Math.min(d, controls.maxDistance - 1);
+    var ang = 52 * Math.PI / 180, tar = new THREE.Vector3(0, 0, 4.2), pos = new THREE.Vector3(0, d * Math.sin(ang), 4.2 + d * Math.cos(ang));
+    if (directo) { camera.position.copy(pos); controls.target.copy(tar); objetivoCam = null; objetivoTar = null; controls.update(); }
+    else { objetivoTar = tar; objetivoCam = pos; }
+  }
   function encuadrar() {
     if (!state.figuras.length || !controls) return;
     var cx = 0, cz = 0; state.figuras.forEach(function (f) { cx += f.x; cz += f.z; }); cx /= state.figuras.length; cz /= state.figuras.length;
@@ -954,7 +963,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     if (f.tam == null) f.tam = 1; f.acostado = !!f.acostado; if (!PERS[f.aspecto]) f.aspecto = ASP_DEF[f.rol] || 'neutro';
     if (f.id >= state.sig) state.sig = f.id + 1;
     state.figuras.push(f); construir(f);
-    if (!datos) { marcar(); seleccionar(f.id); encuadrar(); }
+    if (!datos) { marcar(); seleccionar(f.id); }
     return f;
   }
   function quitar(id) {
@@ -992,7 +1001,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     if (!arrastre) { canvas.style.cursor = figuraBajo(ev) != null ? 'grab' : ''; return; }
     var pt = new THREE.Vector3(); rayo(ev); if (!raycaster.ray.intersectPlane(plano, pt)) return;
     var f = porId(arrastre.id), x = pt.x + arrastre.dx, z = pt.z + arrastre.dz;
-    x = Math.max(-10.7, Math.min(10.7, x)); z = Math.max(-10.7, Math.min(10.7, z));
+    x = Math.max(-15, Math.min(15, x)); z = Math.max(-15, Math.min(15, z));
     f.x = x; f.z = z; colocar(f); marcar(); canvas.style.cursor = 'grabbing'; distancias(); frases();
   }
   // ---------- deshacer / rehacer movimientos ----------
@@ -1015,7 +1024,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     var t = controls.target, fx = t.x - camera.position.x, fz = t.z - camera.position.z, L = Math.hypot(fx, fz);
     if (L < 0.05) { fx = 0; fz = -1; } else { fx /= L; fz /= L; }
     var rx = -fz, rz = fx, paso = 0.4;
-    f.x = Math.max(-10.7, Math.min(10.7, f.x + (fx * ay + rx * ax) * paso)); f.z = Math.max(-10.7, Math.min(10.7, f.z + (fz * ay + rz * ax) * paso));
+    f.x = Math.max(-15, Math.min(15, f.x + (fx * ay + rx * ax) * paso)); f.z = Math.max(-15, Math.min(15, f.z + (fz * ay + rz * ax) * paso));
     colocar(f); marcar(); distancias(); frases();
   }
   (function () {
@@ -1202,8 +1211,8 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     if (!state.id) { mensaje('Guarda tu mesa una vez para continuar.', true); return; }
     var previo = state.sucio ? guardar(true) : Promise.resolve();
     previo.then(function () { return api('elegir', { cuerpo: { id: state.id, aspecto: a } }); }).then(function (j) {
-      mensaje('Listo: tu figura apareció al lado de la mesa. Tócala y llévala (arrastrándola o con las flechas) al lugar que sientes.');
-      return api('cargar', {}, '&id=' + state.id).then(function (r) { aplicarRemoto(r); state.version = r.version; seleccionar(null); encuadrar(); leerCasillas(); });
+      mensaje('Listo: tu figura apareció afuera, a un lado de la mesa. Tócala y llévala adentro (arrastrándola o con las flechas) al lugar que sientes.');
+      return api('cargar', {}, '&id=' + state.id).then(function (r) { aplicarRemoto(r); state.version = r.version; seleccionar(null); leerCasillas(); });
     }).catch(function (e) { mensaje(e.message, true); });
   }
   function leerAvisos() { if (!state.id) return; return api('avisos', {}, '&id=' + state.id).then(function (j) { pintarAvisos(j.avisos || []); }).catch(function () {}); }
@@ -1501,7 +1510,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     });
     $('m-quitar').addEventListener('click', function () { if (state.sel != null) quitar(state.sel); });
     $('v-arriba').addEventListener('click', function () { controls.target.set(0, 0.2, 0); objetivoCam = new THREE.Vector3(0, 30, 0.01); });
-    $('v-acercar').addEventListener('click', encuadrar);
+    $('v-acercar').addEventListener('click', encuadrar); $('v-inicial').addEventListener('click', function () { vistaInicial(false); });
     $('v-frente').addEventListener('click', function () { controls.target.set(0, 0.9, 0); objetivoCam = new THREE.Vector3(0, 6.5, 15); });
     $('v-miradas').addEventListener('change', function () { state.miradas = this.checked; state.figuras.forEach(aplicarForma); });
     $('v-nombres').addEventListener('change', function () { state.nombres = this.checked; state.figuras.forEach(aplicarForma); });
@@ -1576,7 +1585,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
         $('m-titulo').value = j.titulo; $('m-tema').value = j.tema; $('m-cons').value = (j.datos && j.datos.consultante) || ''; $('m-notas').value = (j.datos && j.datos.notas) || ''; $('m-notas-ter').value = (j.datos && j.datos.notas_ter) || ''; $('m-meet').value = (j.datos && j.datos.meet) || ''; actualizaMeet();
         state.ciego = !!j.datos.ciego; state.revelado = !!j.datos.revelado; $('m-ciego').checked = state.ciego; $('m-revelado').checked = state.revelado;
         $('m-fila-rev').hidden = !state.ciego; $('m-ciego-aviso').hidden = !oculto(); $('m-b-roles').hidden = oculto();
-        (j.datos.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); }); setTimeout(encuadrar, 300); iniciarAvisos(); state.version = j.version || ''; state.meetSala = j.meet_sala || ''; $('m-sala-on').checked = !!j.sala_activa; pintarSala(j.sala);
+        (j.datos.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); }); setTimeout(function () { vistaInicial(true); }, 300); iniciarAvisos(); state.version = j.version || ''; state.meetSala = j.meet_sala || ''; $('m-sala-on').checked = !!j.sala_activa; pintarSala(j.sala);
         refrescarEtiquetas();
         if (CFG.esTerapeuta && !j.mio) $('m-email').value = j.dueno_email || '';
         if (j.ficha && j.ficha.nombre) { // el nombre del consultante sale de sus datos de registro
@@ -1604,7 +1613,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       }).catch(function (e) { mensaje(e.message, true); });
     } else {
       $('m-fila-rev').hidden = true;
-      agregar('yo', { id: 1, rol: 'yo', nombre: '', x: 0, z: 3, rot: Math.PI, tam: 1, acostado: false, aspecto: 'neutro' });
+      agregar('yo', { id: 1, rol: 'yo', nombre: '', x: 0, z: 3, rot: Math.PI, tam: 1, acostado: false, aspecto: 'neutro' }); setTimeout(function () { vistaInicial(true); }, 300);
       state.sig = 2; $('m-titulo').value = ''; state.sucio = false;
     }
     panelSel(); frases(); setTimeout(ocultarAyuda, 14000);
