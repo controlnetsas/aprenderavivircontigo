@@ -384,7 +384,6 @@ body.vista-con{background:#fbeef3}body.vista-con .m-top{background:#C2607D;borde
 body.vista-con .m-rol-tag{background:#fff;color:#a84d69}body.vista-con .m-panel{border-left:4px solid #C2607D}body.vista-con .m-bloque h2{color:#a84d69}
 body.vista-con .m-btn{background:#C2607D;color:#fff}body.vista-con .m-vistas button{border-color:#C2607D;color:#a84d69}body.vista-con .m-gal button.on{border-color:#C2607D}body.vista-con .m-gal button:hover{border-color:#C2607D;background:#fff5f8}
 body.vista-con #m-canvas-wrap{box-shadow:0 0 0 3px #C2607D}body.vista-ter #m-canvas-wrap{box-shadow:0 0 0 3px #211A33}
-#g-tam,label[for=g-tam]{display:none!important}
 body:not(.vista-ter) .solo-ter{display:none!important}body.vista-ter .solo-con{display:none!important}
 .m-hero-ter{background:linear-gradient(135deg,#211A33,#463058 60%,#C2607D)}.m-btn-sec{background:transparent!important;border:2px solid #F5C343;color:#F5C343!important}
 .m-guia{background:#e9f8ef;border-radius:14px;padding:12px 14px;font-size:14.5px}.m-guia b{display:block;font-family:Poppins,Arial,sans-serif;margin-bottom:4px}.m-guia ol{margin:0;padding-left:20px}#m-video .m-btn{margin:6px 8px 6px 0;font-size:14px;padding:10px 18px}#m-video .m-btn-pri{background:var(--azul);color:#fff}#m-video h3{margin:0 0 6px}.m-btn:hover{filter:brightness(.96)}.m-btn.m-sec{background:#fff;border:2px solid var(--azul)}
@@ -518,6 +517,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       <div id="m-sel-form" hidden>
         <div id="m-fila-nombre"><label for="m-nombre">Nombre</label><input id="m-nombre" autocomplete="off" maxlength="40"></div>
         <label for="g-tam" class="solo-ter">Tamaño: <span class="m-tamtxt" id="m-tam-txt">mediano</span></label><input class="solo-ter" type="range" id="g-tam" min="50" max="180" step="5" value="100" aria-label="Tamaño de la figura">
+        <button type="button" class="m-giro-btn solo-ter" id="g-igualar" style="margin:4px 0 8px;border:1.5px solid var(--azul);background:#fff;border-radius:18px;padding:6px 12px;font:500 13px Poppins,Arial,sans-serif;cursor:pointer">Igualar el tamaño de todas las figuras</button>
         <label class="m-fila-chk solo-ter"><input type="checkbox" id="g-acostado"><span>Acostado/a (en el suelo)</span></label>
         <p class="m-mut solo-ter">Aspecto: toca un personaje en la columna de la izquierda.</p>
         <p class="m-mut solo-con">Para cambiar tu personaje, toca otro en la columna de la izquierda. Para moverlo, arrástralo o usa las flechas sobre la mesa.</p>
@@ -798,7 +798,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false }));
     s.scale.set(2.5, 0.62, 1); s.renderOrder = 10; return s;
   }
-  var FIG = 1.7, haces = {};
+  var FIG = 1.7, haces = {}, cintas = {};
   // Contorno suave (estilo caricatura) para que cada personaje se destaque del piso
   function contorno(grp) {
     var lista = []; grp.traverse(function (m) { if (m.isMesh && !m.userData.cont) lista.push(m); });
@@ -814,25 +814,33 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     state.figuras.forEach(function (f) {
       var o = objs[f.id], R = ROLES[f.rol]; if (!o) return; var ok = state.miradas && !f.acostado && !R.cubo && !R.roca; vivos[f.id] = 1;
       var t = ok ? objetivoDeMirada(f) : null, h = haces[f.id];
-      if (!t) { o.mirada.material.color.setHex(0xC2607D); o.mirada.material.opacity = 0.17; if (h) h.g.visible = false; return; }
+      if (!t) { o.mirada.material.color.setHex(0x2c2344); o.mirada.material.opacity = 0.22; if (h) h.g.visible = false; if (cintas[f.id]) cintas[f.id].visible = false; return; }
       var mutua = objetivoDeMirada(t) === f;
-      var col = mutua ? 0xF5C343 : 0xE0708E;
-      o.mirada.material.color.setHex(col); o.mirada.material.opacity = 0.3;
+      var col = mutua ? 0xF5C343 : 0x2c2344; // dorado = se miran · morado noche de la marca = mira uno solo
+      o.mirada.material.color.setHex(col); o.mirada.material.opacity = mutua ? 0.38 : 0.4;
       if (!h) {
-        var gh = new THREE.Group(), nuc = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 10), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 })),
-            ha = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1, 12), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.2, depthWrite: false })),
-            pu = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.4, 14), new THREE.MeshBasicMaterial({ color: col }));
+        var gh = new THREE.Group(), nuc = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 1, 10), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 })),
+            ha = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 1, 12), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.28, depthWrite: false })),
+            pu = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.75, 14), new THREE.MeshBasicMaterial({ color: col }));
         gh.add(nuc); gh.add(ha); gh.add(pu); figGrupo.add(gh); h = haces[f.id] = { g: gh, nuc: nuc, ha: ha, pu: pu };
       }
       var to = objs[t.id], a = new THREE.Vector3(f.x + Math.sin(f.rot) * 0.3, o.ojos * (f.tam || 1) * FIG, f.z + Math.cos(f.rot) * 0.3),
-          b = new THREE.Vector3(t.x, to.ojos * 0.85 * (t.tam || 1) * FIG, t.z), d = b.clone().sub(a), L2 = d.length(); if (L2 < 0.5) { h.g.visible = false; return; }
-      var u = d.clone().normalize(); b.sub(u.clone().multiplyScalar(0.55)); d = b.clone().sub(a); L2 = d.length();
+          b = new THREE.Vector3(t.x, to.ojos * 0.85 * (t.tam || 1) * FIG, t.z), d = b.clone().sub(a), L2 = d.length(); if (L2 < 0.5) { h.g.visible = false; if (cintas[f.id]) cintas[f.id].visible = false; return; }
+      var u = d.clone().normalize(); b.sub(u.clone().multiplyScalar(0.8)); d = b.clone().sub(a); L2 = d.length();
       h.g.visible = true; h.nuc.material.color.setHex(col); h.ha.material.color.setHex(col); h.pu.material.color.setHex(col);
       var mid = a.clone().add(b).multiplyScalar(0.5), q = new THREE.Quaternion().setFromUnitVectors(Y, u);
       [h.nuc, h.ha].forEach(function (m) { m.position.copy(mid); m.quaternion.copy(q); m.scale.set(1, L2, 1); });
-      h.pu.position.copy(b).add(u.clone().multiplyScalar(0.2)); h.pu.quaternion.copy(q);
+      h.pu.position.copy(b).add(u.clone().multiplyScalar(0.3)); h.pu.quaternion.copy(q);
+      // Vínculo en el piso: cinta dorada ancha si se miran mutuamente (cada uno cubre su mitad), rosa y más fina si solo uno mira
+      var ci = cintas[f.id]; if (!ci) { ci = cintas[f.id] = new THREE.Mesh(new THREE.BoxGeometry(1, 0.03, 1), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9 })); figGrupo.add(ci); }
+      var dx = t.x - f.x, dz = t.z - f.z, dd = Math.hypot(dx, dz), ux = dx / dd, uz = dz / dd, ini = 0.7, fin = mutua ? dd / 2 : dd - 0.7, lg = fin - ini;
+      if (lg < 0.2) { ci.visible = false; } else {
+        ci.visible = true; ci.material.color.setHex(col); ci.scale.set(mutua ? 0.46 : 0.24, 1, lg);
+        ci.position.set(f.x + ux * (ini + lg / 2), 0.07, f.z + uz * (ini + lg / 2)); ci.rotation.y = Math.atan2(dx, dz);
+      }
     });
     Object.keys(haces).forEach(function (k) { if (!vivos[k]) haces[k].g.visible = false; });
+    Object.keys(cintas).forEach(function (k) { if (!vivos[k]) cintas[k].visible = false; });
   }
   // Acerca la cámara a la figura seleccionada, conservando el ángulo de vista
   function enfocar(id) {
@@ -923,7 +931,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     g.add(cuerpo);
     var anillo = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.86, 48), new THREE.MeshBasicMaterial({ color: 0xF5C343, side: THREE.DoubleSide, transparent: true, opacity: 0.95 }));
     anillo.rotation.x = -Math.PI / 2; anillo.position.y = 0.02; anillo.visible = false; g.add(anillo);
-    var mirada = new THREE.Mesh(new THREE.CircleGeometry(3.6, 32, -Math.PI / 2 - 0.42, 0.84), new THREE.MeshBasicMaterial({ color: 0xC2607D, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false }));
+    var mirada = new THREE.Mesh(new THREE.CircleGeometry(3.6, 32, -Math.PI / 2 - 0.42, 0.84), new THREE.MeshBasicMaterial({ color: 0x2c2344, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
     mirada.rotation.x = -Math.PI / 2; mirada.position.y = 0.04; g.add(mirada);
     var sprite = crearSprite(etiqueta(f)); g.add(sprite);
     figGrupo.add(g);
@@ -933,7 +941,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   // tamaño, postura (de pie o acostada), mirada y etiqueta
   function aplicarForma(f) {
     var o = objs[f.id]; if (!o) return; var R = ROLES[f.rol], t = f.tam || 1;
-    o.grupo.scale.setScalar(FIG); // mismo tamaño para todas (la seleccionada se distingue por su aro dorado)
+    o.grupo.scale.setScalar(t * FIG); // tamaño 100 % para todas salvo que el terapeuta lo cambie (la seleccionada se distingue por su aro dorado)
     var ac = !!f.acostado;
     o.cuerpo.rotation.x = ac ? -Math.PI / 2 : 0;
     o.cuerpo.position.set(0, ac ? 0.3 : 0, ac ? o.tope * 0.5 : 0);
@@ -1079,10 +1087,10 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   }
   function setRot(f, rad) { f.rot = rad; colocar(f); $('g-rot').value = Math.round(((rad * 180 / Math.PI) % 360 + 360) % 360); marcar(); frases(); }
   function objetivoDeMirada(f) {
-    var mejor = null, mejorAng = 0.7; // ~40°
+    var mejor = null, mejorAng = 0.95; // ~55°
     var fx = Math.sin(f.rot), fz = Math.cos(f.rot);
     state.figuras.forEach(function (o) {
-      if (o.id === f.id) return; var dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz); if (d < 0.2 || d > 9) return;
+      if (o.id === f.id) return; var dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz); if (d < 0.2 || d > 14) return;
       var ang = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / d)));
       if (ang < mejorAng) { mejorAng = ang; mejor = o; }
     });
@@ -1474,6 +1482,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     $('g-rot').addEventListener('input', function () { var f = porId(state.sel); if (f) setRot(f, this.value * Math.PI / 180); });
     ['g-tam', 'g-rot', 'g-izq', 'g-der', 'g-acostado'].forEach(function (i) { $(i).addEventListener('pointerdown', paso); });
     $('g-mirar').addEventListener('focus', paso);
+    $('g-igualar').addEventListener('click', function () { paso(); state.figuras.forEach(function (f) { f.tam = 1; aplicarForma(f); }); marcar(); panelSel(); mensaje('Todas las figuras quedaron del mismo tamaño.'); });
     $('v-deshacer').addEventListener('click', deshacer); $('v-rehacer').addEventListener('click', rehacer); $('p-des').addEventListener('click', deshacer); $('p-reh').addEventListener('click', rehacer);
     ['p-des', 'p-reh'].forEach(function (i) { $(i).addEventListener('pointerdown', function (e) { e.stopPropagation(); }); });
     document.addEventListener('keydown', function (e) {
