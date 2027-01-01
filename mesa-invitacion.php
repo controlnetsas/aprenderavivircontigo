@@ -14,14 +14,19 @@ $enlace = enlaceMesaVigente($pdo, $token);
 $yo = !empty($_SESSION['usuario_id']) ? usuarioActual() : null;
 $esTer = $yo && ($yo['rol'] ?? '') === 'terapeuta';
 $err = '';
+$CONFLICTOS = ['pareja' => 'Conflicto de pareja', 'madre' => 'Relación con mi madre', 'padre' => 'Relación con mi padre', 'hermanos' => 'Hermanos', 'hijos' => 'Hijos',
+  'lealtad' => 'Lealtad familiar', 'ancestro' => 'Ancestro o persona excluida de la familia', 'duelo' => 'Duelo o pérdida', 'salud' => 'Salud o enfermedad', 'dinero' => 'Dinero, trabajo o abundancia',
+  'abortos' => 'Abortos o hijos no nacidos', 'otro' => 'Otro'];
 $SEXOS = ['mujer' => 'Mujer', 'hombre' => 'Hombre', 'otro' => 'Otro / prefiero no decir'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $enlace) {
   $nombre = trim($_POST['nombre'] ?? ''); $edad = (int)($_POST['edad'] ?? 0); $sexo = $_POST['sexo'] ?? '';
-  $tema = mb_substr(trim($_POST['tema'] ?? ''), 0, 1000);
+  $confSel = array_values(array_filter((array)($_POST['conflictos'] ?? []), fn($c) => is_string($c) && isset($CONFLICTOS[$c])));
+  $temaLibre = mb_substr(trim($_POST['tema'] ?? ''), 0, 800);
+  $tema = ($confSel ? 'Conflictos a trabajar: ' . implode(', ', array_map(fn($c) => $CONFLICTOS[$c], $confSel)) . ($temaLibre !== '' ? "\n" : '') : '') . $temaLibre;
   if (!empty($_POST['cp_extra'])) { header('Location: /'); exit; }
   if ($yo && !$esTer) { $nombre = $yo['nombre']; }
-  if (mb_strlen($nombre) < 5 || mb_strpos($nombre, ' ') === false || $edad < 5 || $edad > 110 || !isset($SEXOS[$sexo]) || mb_strlen($tema) < 5 || empty($_POST['consentimiento'])) $err = 'datos';
+  if (mb_strlen($nombre) < 5 || mb_strpos($nombre, ' ') === false || $edad < 5 || $edad > 110 || !isset($SEXOS[$sexo]) || (mb_strlen($temaLibre) < 5 && !$confSel) || empty($_POST['consentimiento'])) $err = 'datos';
   elseif ($yo && !$esTer) {
     // Ya tiene cuenta y está con sesión: solo guarda su ficha y recibe su mesa.
     try {
@@ -57,8 +62,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $enlace) {
           try { enviarCorreo($email, $nombre, 'Confirma tu correo y entra a tu mesa — Aprender a Vivir Contigo',
             '<h2 style="margin-top:0;">Hola, ' . $primer . '</h2>'
             . '<p>Tu terapeuta te invitó a la <strong>Mesa sistémica 3D</strong>: un espacio para mirar tu sistema familiar de forma visual, con calma y a tu ritmo.</p>'
-            . '<p>Para activar tu invitación, confirma tu correo con este botón. Después verás el enlace para entrar a tu mesa:</p>'
+            . '<p><strong>Ya recibimos tus datos.</strong> Falta un último paso para activar tu acceso: confirmar que este correo es tuyo. Pulsa el botón; después verás el enlace para entrar a tu mesa.</p>'
             . botonCorreo(SITIO_URL . '/confirmar-correo.php?token=' . $tv, 'Confirmar mi correo')
+            . mesaTextoObjetivo()
             . '<p style="font-size:13px;color:#6b6478">Es un ejercicio complementario y no reemplaza un acompañamiento terapéutico.</p>'); }
           catch (Throwable $e) { error_log('correo mesa: ' . $e->getMessage()); }
           header('Location: /revisa-tu-correo.html?correo=' . urlencode($email)); exit;
@@ -74,6 +80,7 @@ $v = fn($k) => h($_POST[$k] ?? '');
 paginaInicio('Invitación a tu mesa sistémica');
 ?>
 <style>
+.mi-conf{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 12px;margin:6px 0 14px}.mi-conf label{display:flex;gap:8px;align-items:flex-start;font-size:14px;cursor:pointer;background:#fdf9f2;border:1px solid #eadfc8;border-radius:10px;padding:8px 10px}.mi-conf input{margin-top:3px}
 .mi-hero{background:linear-gradient(135deg,#211A33,#4a2c5a 60%,#C2607D);color:#fff;border-radius:20px;padding:34px 22px;text-align:center;margin:6px 0 16px}
 .mi-hero h1{color:#fff;font-size:1.9rem;margin:.1em 0 .3em}.mi-hero p{color:rgba(255,255,255,.92);max-width:46ch;margin:.4em auto;font-size:17px}
 .mi-form{background:#fff;border-radius:18px;padding:22px;max-width:620px;margin:0 auto 18px;box-shadow:0 6px 24px rgba(33,26,51,.1)}
@@ -89,6 +96,7 @@ paginaInicio('Invitación a tu mesa sistémica');
   <h1>Te invitaron a tu mesa sistémica</h1>
   <p>Un espacio para mirar tu familia de forma visual y acompañada. Cuéntanos algunos datos para empezar: solo los ve tu terapeuta.</p>
 </div>
+<div style="max-width:620px;margin:0 auto 14px"><?= mesaTextoObjetivo() ?></div>
 
 <?php if ($err === 'enlace' || !$enlace): ?>
   <div class="mi-err" style="text-align:center">Este enlace <strong>ya no es válido</strong> (venció, se usó o fue desactivado). Pídele uno nuevo a tu terapeuta.</div>
@@ -113,8 +121,10 @@ paginaInicio('Invitación a tu mesa sistémica');
       <div><label class="etq" for="m-edad">Edad*</label><input class="campo" id="m-edad" name="edad" type="number" min="5" max="110" required value="<?= $v('edad') ?>"></div>
       <div><label class="etq" for="m-sexo">Sexo*</label><select class="campo" id="m-sexo" name="sexo" required><option value="">Elige…</option><?php foreach ($SEXOS as $k => $t): ?><option value="<?= h($k) ?>"<?= ($_POST['sexo'] ?? '') === $k ? ' selected' : '' ?>><?= h($t) ?></option><?php endforeach; ?></select></div>
     </div>
-    <label class="etq" for="m-tema">Tema a consultar*</label>
-    <textarea class="campo" id="m-tema" name="tema" required maxlength="1000" placeholder="¿Qué te gustaría mirar o trabajar? Una o dos frases bastan."><?= $v('tema') ?></textarea>
+    <label class="etq">Conflictos que quieres trabajar en la mesa <span class="mut" style="font-weight:400">(puedes elegir varios)</span></label>
+    <div class="mi-conf"><?php $marc = (array)($_POST['conflictos'] ?? []); foreach ($CONFLICTOS as $k => $t): ?><label><input type="checkbox" name="conflictos[]" value="<?= h($k) ?>"<?= in_array($k, $marc, true) ? ' checked' : '' ?>> <?= h($t) ?></label><?php endforeach; ?></div>
+    <label class="etq" for="m-tema">Cuéntanos con tus palabras*<span class="mut" style="font-weight:400"> (obligatorio si no eliges ninguno)</span></label>
+    <textarea class="campo" id="m-tema" name="tema" maxlength="800" placeholder="¿Qué te gustaría mirar o trabajar? Una o dos frases bastan."><?= $v('tema') ?></textarea>
     <?php if (!$yo): ?>
     <div class="g2">
       <div><label class="etq" for="m-correo">Correo electrónico*</label><input class="campo" id="m-correo" name="correo" type="email" required maxlength="190" value="<?= $v('correo') ?: h($enlace['correo_destino'] ?? '') ?>"></div>
