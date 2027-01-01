@@ -816,28 +816,21 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       var t = ok ? objetivoDeMirada(f) : null, h = haces[f.id];
       if (!t) { o.mirada.material.color.setHex(0x2c2344); o.mirada.material.opacity = 0.22; if (h) h.g.visible = false; if (cintas[f.id]) cintas[f.id].visible = false; return; }
       var mutua = objetivoDeMirada(t) === f;
-      var col = mutua ? 0xF5C343 : 0x2c2344; // dorado = se miran · morado noche de la marca = mira uno solo
+      var col = mutua ? 0xF5C343 : 0xE0708E; // dorado = se miran · rojo rosado = mira uno solo
       o.mirada.material.color.setHex(col); o.mirada.material.opacity = mutua ? 0.38 : 0.4;
       if (!h) {
-        var gh = new THREE.Group(), nuc = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 1, 10), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 })),
-            ha = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 1, 12), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.28, depthWrite: false })),
-            pu = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.75, 14), new THREE.MeshBasicMaterial({ color: col }));
+        var gh = new THREE.Group(), nuc = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1, 10), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 })),
+            ha = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 1, 12), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.22, depthWrite: false })),
+            pu = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.48, 14), new THREE.MeshBasicMaterial({ color: col }));
         gh.add(nuc); gh.add(ha); gh.add(pu); figGrupo.add(gh); h = haces[f.id] = { g: gh, nuc: nuc, ha: ha, pu: pu };
       }
       var to = objs[t.id], a = new THREE.Vector3(f.x + Math.sin(f.rot) * 0.3, o.ojos * (f.tam || 1) * FIG, f.z + Math.cos(f.rot) * 0.3),
           b = new THREE.Vector3(t.x, to.ojos * 0.85 * (t.tam || 1) * FIG, t.z), d = b.clone().sub(a), L2 = d.length(); if (L2 < 0.5) { h.g.visible = false; if (cintas[f.id]) cintas[f.id].visible = false; return; }
-      var u = d.clone().normalize(); b.sub(u.clone().multiplyScalar(0.8)); d = b.clone().sub(a); L2 = d.length();
+      var u = d.clone().normalize(); b.sub(u.clone().multiplyScalar(0.6)); d = b.clone().sub(a); L2 = d.length();
       h.g.visible = true; h.nuc.material.color.setHex(col); h.ha.material.color.setHex(col); h.pu.material.color.setHex(col);
       var mid = a.clone().add(b).multiplyScalar(0.5), q = new THREE.Quaternion().setFromUnitVectors(Y, u);
       [h.nuc, h.ha].forEach(function (m) { m.position.copy(mid); m.quaternion.copy(q); m.scale.set(1, L2, 1); });
-      h.pu.position.copy(b).add(u.clone().multiplyScalar(0.3)); h.pu.quaternion.copy(q);
-      // Vínculo en el piso: cinta dorada ancha si se miran mutuamente (cada uno cubre su mitad), rosa y más fina si solo uno mira
-      var ci = cintas[f.id]; if (!ci) { ci = cintas[f.id] = new THREE.Mesh(new THREE.BoxGeometry(1, 0.03, 1), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9 })); figGrupo.add(ci); }
-      var dx = t.x - f.x, dz = t.z - f.z, dd = Math.hypot(dx, dz), ux = dx / dd, uz = dz / dd, ini = 0.7, fin = mutua ? dd / 2 : dd - 0.7, lg = fin - ini;
-      if (lg < 0.2) { ci.visible = false; } else {
-        ci.visible = true; ci.material.color.setHex(col); ci.scale.set(mutua ? 0.46 : 0.24, 1, lg);
-        ci.position.set(f.x + ux * (ini + lg / 2), 0.07, f.z + uz * (ini + lg / 2)); ci.rotation.y = Math.atan2(dx, dz);
-      }
+      h.pu.position.copy(b).add(u.clone().multiplyScalar(0.22)); h.pu.quaternion.copy(q);
     });
     Object.keys(haces).forEach(function (k) { if (!vivos[k]) haces[k].g.visible = false; });
     Object.keys(cintas).forEach(function (k) { if (!vivos[k]) cintas[k].visible = false; });
