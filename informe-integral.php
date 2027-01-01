@@ -160,6 +160,8 @@ else {
   }
   echo '</svg><p class="mut" style="text-align:center">Vista desde arriba. La línea oscura muestra hacia dónde mira cada figura.</p>';
   echo '<h4>Lo que se observa</h4>' . ($obs ? '<ul><li>' . implode('</li><li>', array_map('h', $obs)) . '</li></ul>' : '<p class="mut">Sin observaciones destacadas.</p>');
+  $descF = array_filter($figs, fn($f) => trim((string)($f['desc'] ?? '')) !== '');
+  if ($descF) { echo '<h4>Lo que se expresó de cada figura</h4><ul>'; foreach ($descF as $f) echo '<li><strong>' . h($tm($f)) . ':</strong> ' . h($f['desc']) . '</li>'; echo '</ul>'; }
   if (trim($notasMesa) !== '') echo '<h4>Notas de la persona sobre su mesa</h4><p>' . nl2br(h($notasMesa)) . '</p>';
 }
 
