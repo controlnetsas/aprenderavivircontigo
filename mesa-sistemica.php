@@ -349,9 +349,9 @@ body.vista-ter .m-top{background:#211A33;border-bottom-color:#463058}body.vista-
 body.vista-ter .m-rol-tag{background:#F5C343;color:#211A33}
 body.vista-ter .m-previa{background:transparent;border-color:#F5C343;color:#F5C343}
 /* Colores distintos: terapeuta = azul noche y dorado · consultante = rosa y lila */
-body.vista-ter{background:#eeeaf5}body.vista-ter .m-bloque{border-left:5px solid #211A33}body.vista-ter .m-bloque h2{color:#211A33}
+body.vista-ter{background:#eeeaf5}body.vista-ter .m-panel{border-left:4px solid #211A33}body.vista-ter .m-bloque h2{color:#211A33}
 body.vista-con{background:#fbeef3}body.vista-con .m-top{background:#C2607D;border-bottom-color:#a84d69}body.vista-con .m-top .m-marca,body.vista-con .m-top .m-marca *,body.vista-con .m-top nav a{color:#fff}
-body.vista-con .m-rol-tag{background:#fff;color:#a84d69}body.vista-con .m-bloque{border-left:5px solid #C2607D}body.vista-con .m-bloque h2{color:#a84d69}
+body.vista-con .m-rol-tag{background:#fff;color:#a84d69}body.vista-con .m-panel{border-left:4px solid #C2607D}body.vista-con .m-bloque h2{color:#a84d69}
 body.vista-con .m-btn{background:#C2607D;color:#fff}body.vista-con .m-vistas button{border-color:#C2607D;color:#a84d69}body.vista-con .m-gal button.on{border-color:#C2607D}body.vista-con .m-gal button:hover{border-color:#C2607D;background:#fff5f8}
 body.vista-con #m-canvas-wrap{box-shadow:0 0 0 3px #C2607D}body.vista-ter #m-canvas-wrap{box-shadow:0 0 0 3px #211A33}
 body:not(.vista-ter) .solo-ter{display:none!important}body.vista-ter .solo-con{display:none!important}
@@ -403,6 +403,8 @@ body:not(.vista-ter) .solo-ter{display:none!important}body.vista-ter .solo-con{d
   .m-pad{bottom:114px!important;right:8px!important;grid-template-columns:repeat(3,50px)!important;grid-template-rows:repeat(3,50px)!important}
   .m-gal{top:auto;left:8px;right:8px;bottom:8px;width:auto;height:96px;flex-direction:row;overflow-x:auto;overflow-y:hidden}.m-gal button{min-width:64px}.m-gal h4{display:none}
   .m-editor{display:block;height:auto}
+  .m-top{flex-wrap:wrap;padding:8px 12px}.m-top nav{flex-wrap:wrap;gap:6px 14px;font-size:13px;justify-content:flex-start}
+  body.vista-ter .m-panel,body.vista-con .m-panel{border-left:0!important;border-top:4px solid #211A33}body.vista-con .m-panel{border-top-color:#C2607D}
   #m-canvas-wrap{height:62vh;min-height:340px;flex:none}
   .m-panel{border-left:0;border-top:1px solid var(--borde)}
 }
@@ -466,7 +468,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       <div id="cs-lista"></div></div>
     <div class="m-bloque solo-ter" id="m-avisos" hidden><h2>🔔 El consultante eligió figuras</h2><p class="m-mut">Agrégalas a la mesa con el rol que corresponda.</p><div id="m-avisos-lista"></div></div>
     <div class="m-bloque"><label for="m-titulo">Título de la mesa</label><input id="m-titulo" autocomplete="off" maxlength="150" placeholder="Ej.: Mi familia de origen">
-      <label for="m-tema">Tema</label><select id="m-tema"></select>
+      <label for="m-tema" class="solo-ter">Tema</label><select id="m-tema" class="solo-ter"></select>
       <div id="m-fila-cons" class="solo-ter"><label for="m-cons">Consultante</label><input id="m-cons" autocomplete="off" maxlength="80" placeholder="Nombre de la persona"></div>
       <div id="m-fila-ter" class="solo-ter">
         <label for="m-email">Correo del consultante</label><input id="m-email" type="email" autocomplete="off" maxlength="120" placeholder="Para que la mesa le aparezca en su cuenta">
