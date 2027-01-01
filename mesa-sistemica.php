@@ -71,6 +71,8 @@ try {
   ) CHARACTER SET utf8mb4");
 } catch (Throwable $e) { error_log('mesa_sala: ' . $e->getMessage()); }
 
+// Vista de cámara que el terapeuta comparte en tiempo real (actualizado = segundos Unix)
+try { $pdo->exec("CREATE TABLE IF NOT EXISTS mesa_vista (mesa_id INT NOT NULL PRIMARY KEY, activo TINYINT NOT NULL DEFAULT 0, cam TEXT NULL, actualizado INT NOT NULL DEFAULT 0) CHARACTER SET utf8mb4"); } catch (Throwable $e) {}
 // Mesas nuevas de consultantes que el terapeuta aún no ha abierto (aparecen como solicitud en su portal)
 try { $pdo->exec("CREATE TABLE IF NOT EXISTS mesa_vistas (mesa_id INT NOT NULL PRIMARY KEY, visto_en DATETIME NULL) CHARACTER SET utf8mb4"); } catch (Throwable $e) {}
 
@@ -115,6 +117,8 @@ function mesaTemas() {
           'salud' => 'Salud o síntoma', 'dinero' => 'Dinero y abundancia', 'otro' => 'Otro tema'];
 }
 function mesaRoles() { return ['yo','padre','madre','hermano','hermana','pareja','hijo','hija','abuelo','abuela','tio','tia','adulto','nino','fallecido','excluido','aborto','culpa','sintoma','otro']; }
+// Lugar de llegada: franja al borde de la mesa (9 por fila), mirando al centro. Mismo tamaño que el resto (tam 1).
+function mesaPosBorde(int $k): array { $f = intdiv($k, 9); $c = $k % 9; $x = -8 + $c * 2.0; $z = 10.0 - $f * 1.6; return [round($x, 2), round($z, 2), round(atan2(-$x, -$z), 3)]; }
 function mesaAspectos() { return ['hombre','mujer','abuelo','abuela','joven_m','joven_f','nino','nina','bebe','neutro']; }
 // Una figura sin el rol real (lo que ve el consultante cuando el terapeuta eligió "a ciegas")
 function mesaOcultarRoles($datos) {
@@ -172,6 +176,13 @@ if (isset($_GET['api'])) {
     $q = $pdo->prepare("SELECT id, aspecto, nota, estado, creada_en FROM mesa_solicitudes WHERE mesa_id = ? ORDER BY id DESC LIMIT 20"); $q->execute([$m['id']]);
     mesaJson(['avisos' => $q->fetchAll(PDO::FETCH_ASSOC)]);
   }
+  if ($api === 'vista') {
+    $q = $pdo->prepare("SELECT id, usuario_id FROM constelaciones WHERE id = ?"); $q->execute([(int)($_GET['id'] ?? 0)]); $m = $q->fetch(PDO::FETCH_ASSOC);
+    if (!mesaPuede($m, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
+    $q = $pdo->prepare("SELECT activo, cam, actualizado FROM mesa_vista WHERE mesa_id = ?"); $q->execute([$m['id']]); $v = $q->fetch(PDO::FETCH_ASSOC);
+    $vivo = $v && (int)$v['activo'] === 1 && time() - (int)$v['actualizado'] < 25; // si el terapeuta cerró la pestaña, se apaga sola
+    mesaJson(['activo' => $vivo, 'cam' => $vivo ? json_decode((string)$v['cam'], true) : null]);
+  }
   if ($_SERVER['REQUEST_METHOD'] !== 'POST') mesaJson(['error' => 'Método no permitido'], 405);
   $enviado = $_SERVER['HTTP_X_CSRF'] ?? '';
   if (empty($_SESSION['csrf']) || !is_string($enviado) || !hash_equals($_SESSION['csrf'], $enviado)) mesaJson(['error' => 'Sesión expirada. Recarga la página.'], 403);
@@ -202,6 +213,16 @@ if (isset($_GET['api'])) {
     $pdo->prepare("UPDATE mesa_sala SET estado = 'esperando', solicitud_en = NOW(), ultimo_latido = NOW() WHERE mesa_id = ? AND estado = 'rechazado'")->execute([$m['id']]);
     mesaJson(['ok' => true]);
   }
+  if ($api === 'vista_set') {
+    if (!$esTerapeuta) mesaJson(['error' => 'Solo el terapeuta'], 403);
+    $mid = (int)($in['id'] ?? 0); $q = $pdo->prepare("SELECT id FROM constelaciones WHERE id = ?"); $q->execute([$mid]); if (!$q->fetchColumn()) mesaJson(['error' => 'No encontrada'], 404);
+    $c = is_array($in['cam'] ?? null) ? $in['cam'] : []; $cam = [];
+    foreach (['px', 'py', 'pz', 'tx', 'ty', 'tz'] as $k) $cam[$k] = max(-80, min(80, round((float)($c[$k] ?? 0), 2)));
+    $act = !empty($in['activo']) ? 1 : 0; $ex = $pdo->prepare("SELECT COUNT(*) FROM mesa_vista WHERE mesa_id = ?"); $ex->execute([$mid]);
+    if ((int)$ex->fetchColumn()) $pdo->prepare("UPDATE mesa_vista SET activo = ?, cam = ?, actualizado = ? WHERE mesa_id = ?")->execute([$act, json_encode($cam), time(), $mid]);
+    else $pdo->prepare("INSERT INTO mesa_vista (mesa_id, activo, cam, actualizado) VALUES (?,?,?,?)")->execute([$mid, $act, json_encode($cam), time()]);
+    mesaJson(['ok' => true]);
+  }
   if ($api === 'casilla_nueva') {
     if (!$esTerapeuta) mesaJson(['error' => 'Solo el terapeuta'], 403);
     $mid = (int)($in['id'] ?? 0); $rol = (string)($in['rol'] ?? '');
@@ -210,7 +231,7 @@ if (isset($_GET['api'])) {
     $q = $pdo->prepare("SELECT COALESCE(MAX(numero),0), COUNT(*) FROM mesa_casillas WHERE mesa_id = ?"); $q->execute([$mid]); $mx = $q->fetch(PDO::FETCH_NUM);
     if ((int)$mx[1] >= 30) mesaJson(['error' => 'Máximo 30 casillas.'], 400);
     $pdo->prepare("INSERT INTO mesa_casillas (mesa_id, numero, rol, nombre) VALUES (?,?,?,?)")->execute([$mid, (int)$mx[0] + 1, $rol, mb_substr(trim((string)($in['nombre'] ?? '')), 0, 40)]);
-    mesaJson(['ok' => true]);
+    mesaJson(['ok' => true, 'cid' => (int)$pdo->lastInsertId()]);
   }
   if ($api === 'casilla_accion') {
     if (!$esTerapeuta) mesaJson(['error' => 'Solo el terapeuta'], 403);
@@ -231,11 +252,19 @@ if (isset($_GET['api'])) {
     $dd = json_decode($m['datos'], true) ?: ['figuras' => []];
     $figs = $dd['figuras'] ?? []; $fid = (int)($c['figura_id'] ?? 0); $hecho = false;
     foreach ($figs as $i => $f) if ($fid && (int)($f['id'] ?? 0) === $fid) { $figs[$i]['aspecto'] = $asp; $hecho = true; }
+    if (!$hecho && $c['rol'] === 'yo') { // la figura del consultante ya existe: se viste con el personaje elegido y pasa al borde de la mesa
+      foreach ($figs as $i => $f) if (($f['rol'] ?? '') === 'yo') {
+        [$x, $z, $rt] = mesaPosBorde((int)$c['numero'] - 1);
+        $figs[$i]['aspecto'] = $asp; $figs[$i]['num'] = (int)$c['numero']; $figs[$i]['x'] = $x; $figs[$i]['z'] = $z; $figs[$i]['rot'] = $rt; $figs[$i]['tam'] = 1; $figs[$i]['acostado'] = false;
+        if ($c['nombre'] !== '' && ($figs[$i]['nombre'] ?? '') === '') $figs[$i]['nombre'] = $c['nombre'];
+        $fid = (int)($f['id'] ?? 0); $hecho = true; break;
+      }
+    }
     if (!$hecho) {
       if (count($figs) >= 40) mesaJson(['error' => 'Máximo 40 figuras.'], 400);
       $mx = 0; foreach ($figs as $f) $mx = max($mx, (int)($f['id'] ?? 0)); $fid = $mx + 1;
-      $ang = ((int)$c['numero'] - 1) * 0.9; $x = round(4.5 * sin($ang), 2); $z = round(4.5 * cos($ang), 2);
-      $figs[] = ['id' => $fid, 'rol' => $c['rol'], 'nombre' => $c['nombre'], 'aspecto' => $asp, 'x' => $x, 'z' => $z, 'rot' => round(atan2(-$x, -$z), 3), 'tam' => 1, 'acostado' => false, 'num' => (int)$c['numero']];
+      [$x, $z, $rt] = mesaPosBorde((int)$c['numero'] - 1);
+      $figs[] = ['id' => $fid, 'rol' => $c['rol'], 'nombre' => $c['nombre'], 'aspecto' => $asp, 'x' => $x, 'z' => $z, 'rot' => $rt, 'tam' => 1, 'acostado' => false, 'num' => (int)$c['numero']];
     }
     $dd['figuras'] = $figs;
     $pdo->prepare("UPDATE constelaciones SET datos = ?, actualizado_en = NOW() WHERE id = ?")->execute([json_encode($dd, JSON_UNESCAPED_UNICODE), $mid]);
@@ -418,7 +447,10 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
 .av-it select{width:100%;margin-top:4px;padding:5px;border-radius:8px;border:1px solid var(--borde);font:inherit;font-size:13px}
 .av-bt{display:flex;gap:6px;margin-top:6px}.av-bt button{flex:1;border-radius:999px;border:0;padding:7px 10px;font:600 12.5px Poppins,Arial,sans-serif;cursor:pointer}
 .av-ok{background:#211A33;color:#F5C343}.av-no{background:#eee;color:#555}
-.m-pad{position:absolute;right:10px;bottom:46px;z-index:6;display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,46px);gap:4px;touch-action:none;user-select:none}.m-pad button{border:2px solid #F5C343;background:rgba(33,26,51,.82);color:#F5C343;border-radius:14px;font-size:18px;cursor:pointer;touch-action:none}.m-pad button:active{background:#F5C343;color:#211A33}.m-pad [data-d="0,1"]{grid-column:2;grid-row:1}.m-pad [data-d="-1,0"]{grid-column:1;grid-row:2}.m-pad [data-d="1,0"]{grid-column:3;grid-row:2}.m-pad [data-d="0,-1"]{grid-column:2;grid-row:3}.m-pad small{grid-column:2;grid-row:2;align-self:center;justify-self:center;color:#F5C343;font:600 11px Poppins,Arial,sans-serif}
+.m-pad{position:absolute;right:10px;bottom:46px;z-index:6;display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,46px);gap:4px;touch-action:none;user-select:none}.m-pad button{border:2px solid #F5C343;background:rgba(33,26,51,.82);color:#F5C343;border-radius:14px;font-size:18px;cursor:pointer;touch-action:none}.m-pad button:active{background:#F5C343;color:#211A33}.m-pad [data-d="0,1"]{grid-column:2;grid-row:1}.m-pad [data-d="-1,0"]{grid-column:1;grid-row:2}.m-pad [data-d="1,0"]{grid-column:3;grid-row:2}.m-pad [data-d="0,-1"]{grid-column:2;grid-row:3}.m-pad .p-h{grid-row:1;font-size:17px}#p-des{grid-column:1}#p-reh{grid-column:3}
+#m-vista-con{position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:6;background:#211A33;color:#F5C343;border:2px solid #F5C343;border-radius:999px;padding:7px 14px;font:600 13px Poppins,Arial,sans-serif;display:flex;gap:10px;align-items:center;white-space:nowrap}#m-vista-con button{background:#F5C343;color:#211A33;border:0;border-radius:999px;padding:4px 10px;font:600 12px Poppins,Arial,sans-serif;cursor:pointer}
+.m-vistas button:disabled{opacity:.4;cursor:default}.m-compartir{font-weight:600}
+.m-pad small{grid-column:2;grid-row:2;align-self:center;justify-self:center;color:#F5C343;font:600 11px Poppins,Arial,sans-serif}
 #m-aviso-flot{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;background:#211A33;color:#F5C343;border:2px solid #F5C343;border-radius:999px;padding:9px 18px;font:600 14px Poppins,Arial,sans-serif;cursor:pointer;box-shadow:0 8px 26px rgba(0,0,0,.3);animation:avpulso 1.6s infinite}
 .el-it{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;padding:5px 0;border-bottom:1px solid var(--borde)}.el-it i{font-style:normal;color:var(--mut)}
 .m-card .pen{background:#F5C343;color:#211A33;border-radius:999px;padding:3px 10px;font:700 12px Poppins,Arial,sans-serif;display:inline-block;margin-top:6px}
@@ -458,13 +490,14 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
 </main>
 <?php else: ?>
 <main class="m-editor">
-  <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><button type="button" id="m-aviso-flot" class="solo-ter" hidden></button><div id="m-aviso-con" class="solo-con" hidden></div><div id="m-presencia" class="solo-ter" hidden></div><div id="m-admision" class="solo-ter" hidden></div><div id="m-pad" class="m-pad" hidden aria-label="Mover la figura seleccionada"><button type="button" data-d="0,1" aria-label="Adelante">▲</button><button type="button" data-d="-1,0" aria-label="Izquierda">◀</button><button type="button" data-d="1,0" aria-label="Derecha">▶</button><button type="button" data-d="0,-1" aria-label="Atrás">▼</button><small>Mover</small></div><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
-    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label class="solo-vivo solo-ter"><input type="checkbox" id="v-vivo" checked> En vivo <small id="m-vivo-txt" class="m-mut">Cambios compartidos al instante</small></label><button type="button" id="v-acercar">Acercar a las figuras</button><label class="solo-ter"><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label class="solo-ter"><input type="checkbox" id="v-nombres" checked> Nombres</label><label class="solo-ter"><input type="checkbox" id="v-galeria" checked> Personajes</label><label class="solo-ter"><input type="checkbox" id="v-simples"> Figuras simples</label></div>
+  <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><button type="button" id="m-aviso-flot" class="solo-ter" hidden></button><div id="m-aviso-con" class="solo-con" hidden></div><div id="m-presencia" class="solo-ter" hidden></div><div id="m-admision" class="solo-ter" hidden></div><div id="m-pad" class="m-pad" hidden aria-label="Mover la figura seleccionada"><button type="button" id="p-des" class="p-h" aria-label="Deshacer">↶</button><button type="button" data-d="0,1" aria-label="Adelante">▲</button><button type="button" id="p-reh" class="p-h" aria-label="Rehacer">↷</button><button type="button" data-d="-1,0" aria-label="Izquierda">◀</button><button type="button" data-d="1,0" aria-label="Derecha">▶</button><button type="button" data-d="0,-1" aria-label="Atrás">▼</button><small>Mover</small></div><div id="m-vista-con" class="solo-con" hidden><span>📡 Tu terapeuta te muestra su vista</span><button type="button" id="m-vista-off">Ver a mi manera</button></div><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
+    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label class="solo-vivo solo-ter"><input type="checkbox" id="v-vivo" checked> En vivo <small id="m-vivo-txt" class="m-mut">Cambios compartidos al instante</small></label><button type="button" id="v-acercar">Acercar a las figuras</button><button type="button" id="v-deshacer" title="Deshacer el último movimiento (Ctrl+Z)" disabled>↶ Deshacer</button><button type="button" id="v-rehacer" title="Rehacer (Ctrl+Y)" disabled>↷ Rehacer</button><label class="solo-ter m-compartir"><input type="checkbox" id="v-compartir"> 📡 Compartir mi vista con el consultante</label><label class="solo-ter"><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label class="solo-ter"><input type="checkbox" id="v-nombres" checked> Nombres</label><label class="solo-ter"><input type="checkbox" id="v-galeria" checked> Personajes</label><label class="solo-ter"><input type="checkbox" id="v-simples"> Figuras simples</label></div>
     <div class="m-leyenda" style="padding:0 14px 8px;background:#fff"><span><i style="background:#F5C343"></i>Adelante</span><span><i style="background:#5b7fb5"></i>Atrás</span><span><i style="background:#C2607D"></i>Derecha</span><span><i style="background:#5aa469"></i>Izquierda</span></div></section>
   <aside class="m-panel">
     <div class="m-bloque solo-ter" id="m-casillas"><h2>Representantes por números</h2>
       <p class="m-mut">Crea una casilla por cada persona de la constelación. Cuando autorices una, el consultante recibe el aviso para elegir su personaje y ubicarlo en la mesa.</p>
       <div class="cs-nueva"><select id="cs-rol" aria-label="Rol"></select><input id="cs-nombre" autocomplete="off" maxlength="40" placeholder="Nombre (opcional)" aria-label="Nombre"><button type="button" class="av-ok" id="cs-add">+ Casilla</button></div>
+      <button type="button" class="av-no" id="cs-yo" style="width:100%;margin-top:6px">＋ Figura del consultante (se coloca al borde de la mesa)</button>
       <div id="cs-lista"></div></div>
     <div class="m-bloque solo-ter" id="m-avisos" hidden><h2>🔔 El consultante eligió figuras</h2><p class="m-mut">Agrégalas a la mesa con el rol que corresponda.</p><div id="m-avisos-lista"></div></div>
     <div class="m-bloque"><label for="m-titulo">Título de la mesa</label><input id="m-titulo" autocomplete="off" maxlength="150" placeholder="Ej.: Mi familia de origen">
@@ -948,7 +981,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     if (ev.button > 0) return;
     var id = figuraBajo(ev); inicioClic = { x: ev.clientX, y: ev.clientY, id: id };
     if (id != null) {
-      seleccionar(id);
+      paso(); seleccionar(id);
       var pt = new THREE.Vector3(); rayo(ev); raycaster.ray.intersectPlane(plano, pt);
       var f = porId(id); arrastre = { id: id, dx: f.x - pt.x, dz: f.z - pt.z };
       controls.enabled = false; try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
@@ -962,6 +995,21 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     x = Math.max(-10.7, Math.min(10.7, x)); z = Math.max(-10.7, Math.min(10.7, z));
     f.x = x; f.z = z; colocar(f); marcar(); canvas.style.cursor = 'grabbing'; distancias(); frases();
   }
+  // ---------- deshacer / rehacer movimientos ----------
+  var pasos = [], rehacerP = [];
+  function instantanea() { return JSON.stringify(state.figuras.map(function (f) { return { id: f.id, x: f.x, z: f.z, rot: f.rot, tam: f.tam, acostado: !!f.acostado, aspecto: f.aspecto, nombre: f.nombre }; })); }
+  function botonesPasos() { var d = !pasos.length, r = !rehacerP.length; ['v-deshacer', 'p-des'].forEach(function (i) { if ($(i)) $(i).disabled = d; }); ['v-rehacer', 'p-reh'].forEach(function (i) { if ($(i)) $(i).disabled = r; }); }
+  function paso() { var a = instantanea(); if (pasos.length && pasos[pasos.length - 1] === a) return; pasos.push(a); if (pasos.length > 60) pasos.shift(); rehacerP = []; botonesPasos(); }
+  function aplicarInstantanea(txt) {
+    JSON.parse(txt).forEach(function (o) {
+      var f = porId(o.id); if (!f) return; var cambia = f.aspecto !== o.aspecto;
+      f.x = o.x; f.z = o.z; f.rot = o.rot; f.tam = o.tam; f.acostado = o.acostado; f.nombre = o.nombre; f.aspecto = o.aspecto;
+      if (cambia) reconstruir(f); else { colocar(f); aplicarForma(f); }
+    });
+    refrescarEtiquetas(); marcar(); panelSel(); distancias(); frases();
+  }
+  function deshacer() { var act = instantanea(); while (pasos.length && pasos[pasos.length - 1] === act) pasos.pop(); if (!pasos.length || state.previa) { botonesPasos(); return; } rehacerP.push(act); aplicarInstantanea(pasos.pop()); botonesPasos(); mensaje('Movimiento deshecho.'); }
+  function rehacer() { if (!rehacerP.length || state.previa) return; pasos.push(instantanea()); aplicarInstantanea(rehacerP.pop()); botonesPasos(); }
   function moverSel(ax, ay) {
     var f = porId(state.sel); if (!f || state.previa) return;
     var t = controls.target, fx = t.x - camera.position.x, fz = t.z - camera.position.z, L = Math.hypot(fx, fz);
@@ -973,9 +1021,9 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   (function () {
     var pad = $('m-pad'), rep = null, tm = null;
     function parar() { clearInterval(rep); clearTimeout(tm); rep = tm = null; }
-    pad.querySelectorAll('button').forEach(function (b) {
+    pad.querySelectorAll('button[data-d]').forEach(function (b) {
       var d = b.dataset.d.split(',').map(Number);
-      b.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); moverSel(d[0], d[1]); parar(); tm = setTimeout(function () { rep = setInterval(function () { moverSel(d[0], d[1]); }, 70); }, 350); });
+      b.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); paso(); moverSel(d[0], d[1]); parar(); tm = setTimeout(function () { rep = setInterval(function () { moverSel(d[0], d[1]); }, 70); }, 350); });
       ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { b.addEventListener(ev, parar); });
     });
     pad.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
@@ -1154,8 +1202,8 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     if (!state.id) { mensaje('Guarda tu mesa una vez para continuar.', true); return; }
     var previo = state.sucio ? guardar(true) : Promise.resolve();
     previo.then(function () { return api('elegir', { cuerpo: { id: state.id, aspecto: a } }); }).then(function (j) {
-      mensaje('Listo: ahora arrastra al Representante ' + j.numero + ' al lugar que sientes.');
-      return api('cargar', {}, '&id=' + state.id).then(function (r) { aplicarRemoto(r); state.version = r.version; seleccionar(j.figura); encuadrar(); leerCasillas(); });
+      mensaje('Listo: tu figura apareció al lado de la mesa. Tócala y llévala (arrastrándola o con las flechas) al lugar que sientes.');
+      return api('cargar', {}, '&id=' + state.id).then(function (r) { aplicarRemoto(r); state.version = r.version; seleccionar(null); encuadrar(); leerCasillas(); });
     }).catch(function (e) { mensaje(e.message, true); });
   }
   function leerAvisos() { if (!state.id) return; return api('avisos', {}, '&id=' + state.id).then(function (j) { pintarAvisos(j.avisos || []); }).catch(function () {}); }
@@ -1176,13 +1224,13 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       b.addEventListener('click', function () {
         if (!esT() && !CFG.esTerapeuta) {
           var fs = porId(state.sel);
-          if (!state.hayAut && fs && fs.num) { fs.aspecto = a; reconstruir(fs); marcar(); panelSel(); mensaje('Cambiaste tu personaje: ' + (PERS[a] || {}).et + '.'); return; }
+          if (!state.hayAut && fs && fs.num) { paso(); fs.aspecto = a; reconstruir(fs); marcar(); panelSel(); mensaje('Cambiaste tu personaje: ' + (PERS[a] || {}).et + '.'); return; }
           if (!state.hayAut && !fs) { mensaje('Toca tu figura en la mesa y luego elige otro personaje para cambiarla.', true); return; }
           elegirCasilla(a); return;
         }
         if (!esT()) { mensaje('En la vista previa no se envían figuras.', true); return; }
         var f = porId(state.sel); if (!f) { mensaje('Primero toca una figura en la mesa y luego elige su personaje.', true); return; }
-        f.aspecto = a; reconstruir(f); marcar(); panelSel();
+        paso(); f.aspecto = a; reconstruir(f); marcar(); panelSel();
       });
       gal.appendChild(b); sc.remove(h);
     });
@@ -1413,6 +1461,38 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     });
     $('m-nombre').addEventListener('input', function () { var f = porId(state.sel); if (!f) return; f.nombre = this.value.trim(); refrescarEtiqueta(f); marcar(); frases(); });
     $('g-rot').addEventListener('input', function () { var f = porId(state.sel); if (f) setRot(f, this.value * Math.PI / 180); });
+    ['g-tam', 'g-rot', 'g-izq', 'g-der', 'g-acostado'].forEach(function (i) { $(i).addEventListener('pointerdown', paso); });
+    $('g-mirar').addEventListener('focus', paso);
+    $('v-deshacer').addEventListener('click', deshacer); $('v-rehacer').addEventListener('click', rehacer); $('p-des').addEventListener('click', deshacer); $('p-reh').addEventListener('click', rehacer);
+    ['p-des', 'p-reh'].forEach(function (i) { $(i).addEventListener('pointerdown', function (e) { e.stopPropagation(); }); });
+    document.addEventListener('keydown', function (e) {
+      if (!(e.ctrlKey || e.metaKey) || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) return;
+      var k = (e.key || '').toLowerCase(); if (k === 'z' && !e.shiftKey) { e.preventDefault(); deshacer(); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); rehacer(); }
+    });
+    // Vista compartida: el terapeuta muestra su cámara; el consultante la sigue mientras esté activada
+    (function () {
+      var ultimo = '', ultimoT = 0, sig = true, activa = false, ban = $('m-vista-con'), off = $('m-vista-off');
+      function cam() { var p = camera.position, t = controls.target, r = function (n) { return Math.round(n * 100) / 100; }; return { px: r(p.x), py: r(p.y), pz: r(p.z), tx: r(t.x), ty: r(t.y), tz: r(t.z) }; }
+      if (CFG.esTerapeuta) {
+        var chk = $('v-compartir');
+        function enviar(act) { if (!state.id) return; var c = cam(); ultimo = JSON.stringify(c); ultimoT = Date.now(); api('vista_set', { cuerpo: { id: state.id, activo: act ? 1 : 0, cam: c } }).catch(function () {}); }
+        chk.addEventListener('change', function () { if (!state.id) { chk.checked = false; mensaje('Guarda la mesa primero para compartir tu vista.', true); return; } enviar(chk.checked); mensaje(chk.checked ? 'Tu vista se está mostrando al consultante.' : 'Dejaste de compartir tu vista.'); });
+        setInterval(function () { if (!chk.checked || state.previa || !state.id) return; var k = JSON.stringify(cam()); if (k !== ultimo || Date.now() - ultimoT > 8000) enviar(true); }, 400);
+        window.addEventListener('pagehide', function () { if (chk.checked && state.id) { try { fetch('/mesa-sistemica.php?api=vista_set', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'X-CSRF': CFG.csrf, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: state.id, activo: 0, cam: cam() }) }); } catch (e) {} } });
+      } else {
+        off.addEventListener('click', function () { sig = !sig; off.textContent = sig ? 'Ver a mi manera' : 'Seguir su vista'; controls.enabled = !sig; });
+        setInterval(function () {
+          if (!state.id || document.hidden) return;
+          api('vista', {}, '&id=' + state.id).then(function (j) {
+            if (j.activo && j.cam) {
+              if (!activa) { activa = true; sig = true; off.textContent = 'Ver a mi manera'; }
+              ban.hidden = false;
+              if (sig) { controls.enabled = false; objetivoTar = new THREE.Vector3(j.cam.tx, j.cam.ty, j.cam.tz); objetivoCam = new THREE.Vector3(j.cam.px, j.cam.py, j.cam.pz); }
+            } else if (activa) { activa = false; ban.hidden = true; controls.enabled = true; }
+          }).catch(function () {});
+        }, 800);
+      }
+    })();
     $('g-izq').addEventListener('click', function () { var f = porId(state.sel); if (f) setRot(f, f.rot + Math.PI / 12); });
     $('g-der').addEventListener('click', function () { var f = porId(state.sel); if (f) setRot(f, f.rot - Math.PI / 12); });
     $('g-mirar').addEventListener('change', function () {
@@ -1456,6 +1536,18 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     setInterval(sincronizar, 4000);
     $('sl-reint').addEventListener('click', function () { api('sala_pedir', { cuerpo: { id: state.id } }).then(leerCasillas); });
     var csr = $('cs-rol'); Object.keys(ROLES).forEach(function (k) { var o = el('option', '', ROLES[k].et); o.value = k; csr.appendChild(o); }); csr.value = 'madre';
+    $('cs-yo').addEventListener('click', function () {
+      function crearYo() {
+        var nm = ($('m-cons').value || '').trim();
+        api('casilla_nueva', { cuerpo: { id: state.id, rol: 'yo', nombre: nm } }).then(function (j) {
+          if (!$('m-sala-on').checked) { $('m-sala-on').checked = true; marcar(); }
+          return api('casilla_accion', { cuerpo: { id: state.id, cid: j.cid, accion: 'autorizar' } });
+        }).then(function () { mensaje('Listo: el consultante recibió el aviso para elegir su propia figura.'); leerCasillas(); }).catch(function (e) { mensaje(e.message, true); });
+      }
+      if (state.id) { crearYo(); return; }
+      if (!$('m-titulo').value.trim()) $('m-titulo').value = 'Mesa de ' + (($('m-cons').value || '').trim() || 'consultante');
+      guardar().then(function () { if (state.id) crearYo(); });
+    });
     $('cs-add').addEventListener('click', function () {
       function crear() {
         api('casilla_nueva', { cuerpo: { id: state.id, rol: csr.value, nombre: $('cs-nombre').value } }).then(function () { $('cs-nombre').value = ''; if (!$('m-sala-on').checked) { $('m-sala-on').checked = true; marcar(); } mensaje('Casilla creada. Pulsa «Autorizar» cuando quieras que el consultante elija su personaje.'); leerCasillas(); }).catch(function (e) { mensaje(e.message, true); });
