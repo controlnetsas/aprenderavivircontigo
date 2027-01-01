@@ -1095,12 +1095,17 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   }
   // ---------- deshacer / rehacer movimientos ----------
   var pasos = [], rehacerP = [];
-  function instantanea() { return JSON.stringify(state.figuras.map(function (f) { return { id: f.id, x: f.x, z: f.z, rot: f.rot, tam: f.tam, acostado: !!f.acostado, aspecto: f.aspecto, nombre: f.nombre }; })); }
+  function instantanea() { return JSON.stringify(state.figuras.map(function (f) { return { id: f.id, rol: f.rol, num: f.num || 0, mov: f.mov || 0, x: f.x, z: f.z, rot: f.rot, tam: f.tam, acostado: !!f.acostado, aspecto: f.aspecto, nombre: f.nombre }; })); }
   function botonesPasos() { var d = !pasos.length, r = !rehacerP.length; ['v-deshacer', 'p-des'].forEach(function (i) { if ($(i)) $(i).disabled = d; }); ['v-rehacer', 'p-reh'].forEach(function (i) { if ($(i)) $(i).disabled = r; }); }
   function paso() { var a = instantanea(); if (pasos.length && pasos[pasos.length - 1] === a) return; pasos.push(a); if (pasos.length > 60) pasos.shift(); rehacerP = []; botonesPasos(); }
   function aplicarInstantanea(txt) {
-    JSON.parse(txt).forEach(function (o) {
-      var f = porId(o.id); if (!f || bloqueada(f)) return; var cambia = f.aspecto !== o.aspecto;
+    var lista = JSON.parse(txt), ids = {};
+    lista.forEach(function (o) { ids[o.id] = 1; });
+    state.figuras.slice().forEach(function (f) { if (!ids[f.id] && objs[f.id]) { figGrupo.remove(objs[f.id].grupo); delete objs[f.id]; state.figuras = state.figuras.filter(function (g) { return g.id !== f.id; }); if (state.sel === f.id) state.sel = null; } });
+    lista.forEach(function (o) {
+      var f = porId(o.id);
+      if (!f) { if (CFG.esTerapeuta && ROLES[o.rol]) { var nf = {}; for (var k in o) nf[k] = o[k]; if (!nf.mov) delete nf.mov; agregar(o.rol, nf); } return; }
+      if (bloqueada(f)) return; var cambia = f.aspecto !== o.aspecto;
       f.x = o.x; f.z = o.z; f.rot = o.rot; f.tam = o.tam; f.acostado = o.acostado; f.nombre = o.nombre; f.aspecto = o.aspecto;
       if (cambia) reconstruir(f); else { colocar(f); aplicarForma(f); }
     });
@@ -1567,7 +1572,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     var roles = $('m-roles');
     Object.keys(ROLES).forEach(function (k) {
       var b = el('button', 'm-rol'); b.type = 'button'; var i = el('i'); i.style.background = '#' + ('000000' + ROLES[k].color.toString(16)).slice(-6);
-      b.appendChild(i); b.appendChild(document.createTextNode(ROLES[k].et)); b.addEventListener('click', function () { agregar(k); }); (ROLES[k].sim ? $('m-simbolos') : roles).appendChild(b);
+      b.appendChild(i); b.appendChild(document.createTextNode(ROLES[k].et)); b.addEventListener('click', function () { paso(); agregar(k); }); (ROLES[k].sim ? $('m-simbolos') : roles).appendChild(b);
     });
     $('m-nombre').addEventListener('input', function () { var f = porId(state.sel); if (!f) return; f.nombre = this.value.trim(); refrescarEtiqueta(f); marcar(); frases(); });
     $('g-rot').addEventListener('input', function () { var f = porId(state.sel); if (f) setRot(f, this.value * Math.PI / 180); });
@@ -1579,7 +1584,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     // Tecla Supr: solo el terapeuta elimina la figura seleccionada
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Delete' || !CFG.esTerapeuta || !esT() || state.sel == null || oculto() || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) return;
-      e.preventDefault(); var f = porId(state.sel); var nom = f ? (f.nombre || ROLES[f.rol].et) : ''; quitar(state.sel); mensaje('Figura eliminada' + (nom ? ': ' + nom : '') + '.');
+      e.preventDefault(); var f = porId(state.sel); var nom = f ? (f.nombre || ROLES[f.rol].et) : ''; paso(); quitar(state.sel); mensaje('Figura eliminada' + (nom ? ': ' + nom : '') + '.');
     });
     document.addEventListener('keydown', function (e) {
       if (!(e.ctrlKey || e.metaKey) || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) return;
@@ -1615,7 +1620,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       var f = porId(state.sel), o = porId(+this.value); if (!f || !o) return;
       setRot(f, Math.atan2(o.x - f.x, o.z - f.z)); this.value = '';
     });
-    $('m-quitar').addEventListener('click', function () { if (state.sel != null) quitar(state.sel); });
+    $('m-quitar').addEventListener('click', function () { if (state.sel != null) { paso(); quitar(state.sel); } });
     $('v-arriba').addEventListener('click', function () { controls.target.set(0, 0.2, 0); objetivoCam = new THREE.Vector3(0, 30, 0.01); });
     $('v-acercar').addEventListener('click', encuadrar); $('v-inicial').addEventListener('click', function () { vistaInicial(false); });
     $('v-frente').addEventListener('click', function () { controls.target.set(0, 0.9, 0); objetivoCam = new THREE.Vector3(0, 6.5, 15); });
