@@ -436,6 +436,9 @@ body:not(.vista-ter) .solo-ter{display:none!important}body.vista-ter .solo-con{d
 .m-editor{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:0;height:calc(100vh - 53px)}
 .m-escena{display:flex;flex-direction:column;min-width:0;background:#f6efe1}
 #m-canvas-wrap{position:relative;flex:1;min-height:320px;background:#000}
+#m-full{position:absolute;top:8px;right:8px;z-index:9;width:42px;height:42px;border-radius:12px;border:2px solid rgba(245,195,67,.9);background:rgba(33,26,51,.78);color:#F5C343;font-size:20px;line-height:1;cursor:pointer}
+body.vista-con #m-full{border-color:#E08FA0;color:#fff}
+body.m-full{overflow:hidden}body.m-full #m-canvas-wrap{position:fixed!important;inset:0;width:100vw!important;height:100vh!important;height:100dvh!important;min-height:0!important;z-index:9000;box-shadow:none!important;flex:none}
 #m-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .m-ayuda{position:absolute;left:12px;right:12px;bottom:12px;background:rgba(33,26,51,.82);color:#fff;border-radius:12px;padding:9px 13px;font-size:13px;pointer-events:none;transition:opacity .6s}
 .m-vistas{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px;background:#fff;border-top:1px solid var(--borde);font-size:14px}
@@ -547,8 +550,8 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
 <?php else: ?>
 <div id="m-modal" class="m-modal" hidden><div class="m-modal-caja" role="dialog" aria-modal="true" aria-labelledby="m-modal-t"><h3 id="m-modal-t"></h3><p id="m-modal-p"></p><div id="m-modal-b" class="m-modal-b"></div></div></div>
 <main class="m-editor">
-  <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><button type="button" id="m-aviso-flot" class="solo-ter" hidden></button><div id="m-aviso-con" class="solo-con" hidden></div><div id="m-presencia" class="solo-ter" hidden></div><div id="m-admision" class="solo-ter" hidden></div><div id="m-pad" class="m-pad" hidden aria-label="Mover la figura seleccionada"><button type="button" id="p-des" class="p-h" aria-label="Deshacer">↶</button><button type="button" data-d="0,1" aria-label="Adelante">▲</button><button type="button" id="p-reh" class="p-h" aria-label="Rehacer">↷</button><button type="button" data-d="-1,0" aria-label="Izquierda">◀</button><button type="button" data-d="1,0" aria-label="Derecha">▶</button><button type="button" data-d="0,-1" aria-label="Atrás">▼</button><small>Mover</small></div><div id="m-vista-con" class="solo-con" hidden><span>📡 Tu terapeuta te muestra su vista</span><button type="button" id="m-vista-off">Ver a mi manera</button></div><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
-    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label class="solo-vivo solo-ter"><input type="checkbox" id="v-vivo" checked> En vivo <small id="m-vivo-txt" class="m-mut">Cambios compartidos al instante</small></label><button type="button" id="v-inicial">Vista inicial</button><button type="button" id="v-acercar">Acercar a las figuras</button><button type="button" id="v-deshacer" title="Deshacer el último movimiento (Ctrl+Z)" disabled>↶ Deshacer</button><button type="button" id="v-rehacer" title="Rehacer (Ctrl+Y)" disabled>↷ Rehacer</button><label class="solo-ter m-compartir"><input type="checkbox" id="v-compartir"> 📡 Compartir mi vista con el consultante</label><label class="solo-ter"><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label class="solo-ter"><input type="checkbox" id="v-nombres" checked> Nombres</label><label class="solo-ter"><input type="checkbox" id="v-galeria" checked> Personajes</label><label class="solo-ter"><input type="checkbox" id="v-simples"> Figuras simples</label></div>
+  <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><button type="button" id="m-full" aria-label="Pantalla completa" title="Pantalla completa">⛶</button><button type="button" id="m-aviso-flot" class="solo-ter" hidden></button><div id="m-aviso-con" class="solo-con" hidden></div><div id="m-presencia" class="solo-ter" hidden></div><div id="m-admision" class="solo-ter" hidden></div><div id="m-pad" class="m-pad" hidden aria-label="Mover la figura seleccionada"><button type="button" id="p-des" class="p-h" aria-label="Deshacer">↶</button><button type="button" data-d="0,1" aria-label="Adelante">▲</button><button type="button" id="p-reh" class="p-h" aria-label="Rehacer">↷</button><button type="button" data-d="-1,0" aria-label="Izquierda">◀</button><button type="button" data-d="1,0" aria-label="Derecha">▶</button><button type="button" data-d="0,-1" aria-label="Atrás">▼</button><small>Mover</small></div><div id="m-vista-con" class="solo-con" hidden><span>📡 Tu terapeuta te muestra su vista</span><button type="button" id="m-vista-off">Ver a mi manera</button></div><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda"><span class="solo-ter">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</span><span class="solo-con">La mesa está fija: toca una figura y arrástrala con el dedo (o usa las flechas de abajo). Para girar o acercar la vista toca «🔓 Girar vista».</span></div></div>
+    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label class="solo-vivo solo-ter"><input type="checkbox" id="v-vivo" checked> En vivo <small id="m-vivo-txt" class="m-mut">Cambios compartidos al instante</small></label><button type="button" id="v-fijar" class="solo-con">🔒 Mesa fija</button><button type="button" id="v-inicial">Vista inicial</button><button type="button" id="v-acercar">Acercar a las figuras</button><button type="button" id="v-deshacer" title="Deshacer el último movimiento (Ctrl+Z)" disabled>↶ Deshacer</button><button type="button" id="v-rehacer" title="Rehacer (Ctrl+Y)" disabled>↷ Rehacer</button><label class="solo-ter m-compartir"><input type="checkbox" id="v-compartir"> 📡 Compartir mi vista con el consultante</label><label class="solo-ter"><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label class="solo-ter"><input type="checkbox" id="v-nombres" checked> Nombres</label><label class="solo-ter"><input type="checkbox" id="v-galeria" checked> Personajes</label><label class="solo-ter"><input type="checkbox" id="v-simples"> Figuras simples</label></div>
     <div class="m-leyenda" style="padding:0 14px 8px;background:#fff"><span><i style="background:#F5C343"></i>Adelante</span><span><i style="background:#5b7fb5"></i>Atrás</span><span><i style="background:#C2607D"></i>Derecha</span><span><i style="background:#5aa469"></i>Izquierda</span></div></section>
   <aside class="m-panel">
     <div id="m-cerrada-aviso" class="m-cerrada" hidden><b>🔒 Mesa cerrada</b><span>Quedó guardada para revisarla cuando quieras.<span class="solo-con"> Solo tu terapeuta puede cambiarla.</span></span><button type="button" class="m-btn m-sec solo-ter" id="m-reabrir">Reabrir mesa</button></div>
@@ -834,6 +837,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     controls.enableDamping = true; controls.enablePan = false; controls.minDistance = 3; controls.maxDistance = 44;
     controls.maxPolarAngle = Math.PI / 2 - 0.04; controls.target.set(0, 0.2, 0);
     canvas.addEventListener('pointermove', alMover); window.addEventListener('pointerup', alSoltar); canvas.addEventListener('pointercancel', alSoltar);
+    controls.enabled = !!CFG.esTerapeuta;
     window.addEventListener('resize', ajustar); ajustar();
     (function bucle() {
       if (objetivoCam) {
@@ -1103,7 +1107,22 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     var r = canvas.getBoundingClientRect();
     raycaster.setFromCamera(new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), camera);
   }
+  // Consultante: la mesa queda fija mientras mueve figuras (solo gira la vista si él activa «Girar vista»)
+  var vistaLibre = false;
+  function camLibre() { return !!CFG.esTerapeuta || vistaLibre; }
+  // Tolerancia al dedo: si no se tocó exactamente la figura, toma la más cercana en pantalla (hasta 44 px)
+  function figuraCercana(ev) {
+    var r = canvas.getBoundingClientRect(), mejor = null, md = 44, v = new THREE.Vector3();
+    state.figuras.forEach(function (f) {
+      var o = objs[f.id]; if (!o) return; v.set(f.x, 0.8 * (f.tam || 1), f.z).project(camera);
+      var d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - ev.clientX, r.top + (1 - v.y) / 2 * r.height - ev.clientY); if (d < md) { md = d; mejor = f.id; }
+    });
+    return mejor;
+  }
   function figuraBajo(ev) {
+    var id = figuraExacta(ev); if (id == null && ev.pointerType === 'touch') id = figuraCercana(ev); return id;
+  }
+  function figuraExacta(ev) {
     rayo(ev); var hits = raycaster.intersectObjects(figGrupo.children, true);
     for (var i = 0; i < hits.length; i++) {
       if (hits[i].object.isSprite) { var o = hits[i].object; while (o && o.userData.figId == null) o = o.parent; if (o) return o.userData.figId; continue; }
@@ -1169,8 +1188,8 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     pad.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
   })();
   function alSoltar(ev) {
-    if (arrastre && inicioClic && ev && Math.hypot(ev.clientX - inicioClic.x, ev.clientY - inicioClic.y) < 5) enfocar(arrastre.id);
-    if (arrastre) { arrastre = null; controls.enabled = true; canvas.style.cursor = ''; }
+    if (arrastre && inicioClic && ev && Math.hypot(ev.clientX - inicioClic.x, ev.clientY - inicioClic.y) < 5 && camLibre()) enfocar(arrastre.id);
+    if (arrastre) { arrastre = null; controls.enabled = camLibre(); canvas.style.cursor = ''; }
     if (inicioClic && inicioClic.id == null && ev && Math.hypot(ev.clientX - inicioClic.x, ev.clientY - inicioClic.y) < 5) seleccionar(null);
     inicioClic = null;
   }
@@ -1637,7 +1656,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
         setInterval(function () { if (!chk.checked || state.previa || !state.id) return; var k = JSON.stringify(cam()); if (k !== ultimo || Date.now() - ultimoT > 8000) enviar(true); }, 400);
         window.addEventListener('pagehide', function () { if (chk.checked && state.id) { try { fetch('/mesa-sistemica.php?api=vista_set', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'X-CSRF': CFG.csrf, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: state.id, activo: 0, cam: cam() }) }); } catch (e) {} } });
       } else {
-        off.addEventListener('click', function () { sig = !sig; off.textContent = sig ? 'Ver a mi manera' : 'Seguir su vista'; controls.enabled = !sig; });
+        off.addEventListener('click', function () { sig = !sig; off.textContent = sig ? 'Ver a mi manera' : 'Seguir su vista'; controls.enabled = !sig && camLibre(); });
         setInterval(function () {
           if (!state.id || document.hidden) return;
           api('vista', {}, '&id=' + state.id).then(function (j) {
@@ -1645,7 +1664,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
               if (!activa) { activa = true; sig = true; off.textContent = 'Ver a mi manera'; }
               ban.hidden = false;
               if (sig) { controls.enabled = false; objetivoTar = new THREE.Vector3(j.cam.tx, j.cam.ty, j.cam.tz); objetivoCam = new THREE.Vector3(j.cam.px, j.cam.py, j.cam.pz); }
-            } else if (activa) { activa = false; ban.hidden = true; controls.enabled = true; }
+            } else if (activa) { activa = false; ban.hidden = true; controls.enabled = camLibre(); }
           }).catch(function () {});
         }, 800);
       }
@@ -1755,6 +1774,23 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     function guardarYIr(destino) {
       asegurarGuardada().then(function (ok) { if (ok) ir(destino); else mensaje('No se pudo guardar la mesa. Revisa el título e inténtalo de nuevo.', true); });
     }
+    // Pantalla completa (pantalla real si el navegador lo permite; si no, la mesa ocupa toda la ventana)
+    (function () {
+      var bt = $('m-full'), de = document.documentElement;
+      function estado(on) { document.body.classList.toggle('m-full', on); bt.textContent = on ? '✕' : '⛶'; bt.title = bt.ariaLabel = on ? 'Salir de pantalla completa' : 'Pantalla completa'; setTimeout(ajustar, 60); setTimeout(ajustar, 400); }
+      bt.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+      bt.addEventListener('click', function () {
+        var on = !document.body.classList.contains('m-full');
+        if (on) { estado(true); try { if (de.requestFullscreen) de.requestFullscreen().catch(function () {}); else if (de.webkitRequestFullscreen) de.webkitRequestFullscreen(); } catch (e) {} }
+        else { estado(false); try { if (document.fullscreenElement) document.exitFullscreen(); else if (document.webkitFullscreenElement) document.webkitExitFullscreen(); } catch (e) {} }
+      });
+      document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement && document.body.classList.contains('m-full')) estado(false); });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && document.body.classList.contains('m-full') && !document.fullscreenElement) estado(false); });
+    })();
+    $('v-fijar').addEventListener('click', function () {
+      vistaLibre = !vistaLibre; controls.enabled = camLibre(); this.textContent = vistaLibre ? '🔓 Girar vista' : '🔒 Mesa fija'; this.classList.toggle('on', vistaLibre);
+      mensaje(vistaLibre ? 'Vista libre: arrastra el piso para girar; con dos dedos acercas y alejas. Toca de nuevo para fijar la mesa.' : 'Mesa fija: ahora puedes mover tus figuras sin que la vista se mueva.');
+    });
     $('m-cerrar').addEventListener('click', function () {
       if (state.previa) return;
       modal('¿Cerrar esta mesa?', 'Se guarda y queda en «Mis mesas» como Cerrada, para que la revises cuando quieras. El consultante podrá verla pero no moverla, y tú puedes reabrirla en cualquier momento.', [
