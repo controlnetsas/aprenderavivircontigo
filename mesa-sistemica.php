@@ -60,6 +60,7 @@ try {
     INDEX (mesa_id)
   ) CHARACTER SET utf8mb4");
 } catch (Throwable $e) { error_log('mesa_casillas: ' . $e->getMessage()); }
+try { $pdo->exec("UPDATE mesa_casillas SET estado = 'autorizada' WHERE estado = 'espera'"); } catch (Throwable $e) {} // ya no hay paso de autorización aparte
 
 try {
   $pdo->exec("CREATE TABLE IF NOT EXISTS mesa_sala (
@@ -230,7 +231,7 @@ if (isset($_GET['api'])) {
     $q = $pdo->prepare("SELECT id FROM constelaciones WHERE id = ?"); $q->execute([$mid]); if (!$q->fetchColumn()) mesaJson(['error' => 'No encontrada'], 404);
     $q = $pdo->prepare("SELECT COALESCE(MAX(numero),0), COUNT(*) FROM mesa_casillas WHERE mesa_id = ?"); $q->execute([$mid]); $mx = $q->fetch(PDO::FETCH_NUM);
     if ((int)$mx[1] >= 30) mesaJson(['error' => 'Máximo 30 casillas.'], 400);
-    $pdo->prepare("INSERT INTO mesa_casillas (mesa_id, numero, rol, nombre) VALUES (?,?,?,?)")->execute([$mid, (int)$mx[0] + 1, $rol, mb_substr(trim((string)($in['nombre'] ?? '')), 0, 40)]);
+    $pdo->prepare("INSERT INTO mesa_casillas (mesa_id, numero, rol, nombre, estado) VALUES (?,?,?,?,'autorizada')")->execute([$mid, (int)$mx[0] + 1, $rol, mb_substr(trim((string)($in['nombre'] ?? '')), 0, 40)]);
     mesaJson(['ok' => true, 'cid' => (int)$pdo->lastInsertId()]);
   }
   if ($api === 'casilla_accion') {
@@ -248,7 +249,7 @@ if (isset($_GET['api'])) {
     $asp = (string)($in['aspecto'] ?? ''); if (!in_array($asp, mesaAspectos(), true)) mesaJson(['error' => 'Personaje no válido'], 400);
     if (!$esTerapeuta) { $sl = mesaSala($pdo, $m, json_decode($m['datos'], true) ?: [], false); if ($sl['requerida'] && $sl['estado'] !== 'admitido') mesaJson(['error' => 'Tu terapeuta aún no te ha admitido a la mesa.'], 403); }
     $q = $pdo->prepare("SELECT * FROM mesa_casillas WHERE mesa_id = ? AND estado = 'autorizada' ORDER BY numero, id LIMIT 1"); $q->execute([$mid]); $c = $q->fetch(PDO::FETCH_ASSOC);
-    if (!$c) mesaJson(['error' => 'Tu terapeuta aún no ha autorizado un representante. Espera su aviso.'], 400);
+    if (!$c) mesaJson(['error' => 'Tu terapeuta aún no ha creado un representante para ti. Espera su aviso.'], 400);
     $dd = json_decode($m['datos'], true) ?: ['figuras' => []];
     $figs = $dd['figuras'] ?? []; $fid = (int)($c['figura_id'] ?? 0); $hecho = false;
     foreach ($figs as $i => $f) if ($fid && (int)($f['id'] ?? 0) === $fid) { $figs[$i]['aspecto'] = $asp; $hecho = true; }
@@ -383,6 +384,7 @@ body.vista-con{background:#fbeef3}body.vista-con .m-top{background:#C2607D;borde
 body.vista-con .m-rol-tag{background:#fff;color:#a84d69}body.vista-con .m-panel{border-left:4px solid #C2607D}body.vista-con .m-bloque h2{color:#a84d69}
 body.vista-con .m-btn{background:#C2607D;color:#fff}body.vista-con .m-vistas button{border-color:#C2607D;color:#a84d69}body.vista-con .m-gal button.on{border-color:#C2607D}body.vista-con .m-gal button:hover{border-color:#C2607D;background:#fff5f8}
 body.vista-con #m-canvas-wrap{box-shadow:0 0 0 3px #C2607D}body.vista-ter #m-canvas-wrap{box-shadow:0 0 0 3px #211A33}
+#g-tam,label[for=g-tam]{display:none!important}
 body:not(.vista-ter) .solo-ter{display:none!important}body.vista-ter .solo-con{display:none!important}
 .m-hero-ter{background:linear-gradient(135deg,#211A33,#463058 60%,#C2607D)}.m-btn-sec{background:transparent!important;border:2px solid #F5C343;color:#F5C343!important}
 .m-guia{background:#e9f8ef;border-radius:14px;padding:12px 14px;font-size:14.5px}.m-guia b{display:block;font-family:Poppins,Arial,sans-serif;margin-bottom:4px}.m-guia ol{margin:0;padding-left:20px}#m-video .m-btn{margin:6px 8px 6px 0;font-size:14px;padding:10px 18px}#m-video .m-btn-pri{background:var(--azul);color:#fff}#m-video h3{margin:0 0 6px}.m-btn:hover{filter:brightness(.96)}.m-btn.m-sec{background:#fff;border:2px solid var(--azul)}
@@ -495,7 +497,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     <div class="m-leyenda" style="padding:0 14px 8px;background:#fff"><span><i style="background:#F5C343"></i>Adelante</span><span><i style="background:#5b7fb5"></i>Atrás</span><span><i style="background:#C2607D"></i>Derecha</span><span><i style="background:#5aa469"></i>Izquierda</span></div></section>
   <aside class="m-panel">
     <div class="m-bloque solo-ter" id="m-casillas"><h2>Representantes por números</h2>
-      <p class="m-mut">Crea una casilla por cada persona de la constelación. Cuando autorices una, el consultante recibe el aviso para elegir su personaje y ubicarlo en la mesa.</p>
+      <p class="m-mut">Crea una casilla por cada persona de la constelación. Al crearla, el consultante recibe el aviso para elegir su personaje y ubicarlo en la mesa.</p>
       <div class="cs-nueva"><select id="cs-rol" aria-label="Rol"></select><input id="cs-nombre" autocomplete="off" maxlength="40" placeholder="Nombre (opcional)" aria-label="Nombre"><button type="button" class="av-ok" id="cs-add">+ Casilla</button></div>
       <button type="button" class="av-no" id="cs-yo" style="width:100%;margin-top:6px">＋ Figura del consultante (aparece afuera, a un lado de la mesa)</button>
       <div id="cs-lista"></div></div>
@@ -532,7 +534,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       <p class="m-mut">Usa Meet para la voz y el video, y mantén esta mesa abierta en tu dispositivo: los cambios se ven al instante en ambas pantallas.</p></div>
     <div class="m-bloque solo-ter"><label for="m-notas-ter">Notas privadas del terapeuta</label><textarea id="m-notas-ter" rows="4" maxlength="4000" placeholder="Solo tú las ves. El consultante no tiene acceso a este espacio."></textarea></div>
     <div class="m-bloque solo-con m-guia"><b>Cómo usar tu mesa</b><ol><li>Tu terapeuta te avisará cuando puedas elegir el personaje de cada representante.</li><li>Elígelo a la izquierda y aparecerá en la mesa.</li><li>Luego arrástralo (o usa las flechas) al lugar donde lo sientes. Si quieres, puedes cambiarle el personaje tocando otro.</li><li>Tu mesa se guarda sola: tu terapeuta la ve en vivo.</li></ol></div>
-    <div class="m-bloque solo-con" id="m-elec"><h2>Mis representantes</h2><p class="m-mut" id="cs-vacio">Tu terapeuta te irá autorizando uno por uno. Te avisaremos aquí cuando sea el momento de elegir un personaje.</p><div id="m-elec-lista"></div></div></div>
+    <div class="m-bloque solo-con" id="m-elec"><h2>Mis representantes</h2><p class="m-mut" id="cs-vacio">Tu terapeuta irá creando tus representantes uno por uno. Te avisaremos aquí cuando sea el momento de elegir un personaje.</p><div id="m-elec-lista"></div></div></div>
     <div class="m-bloque"><label for="m-notas">Notas de la mesa</label><textarea id="m-notas" rows="3" maxlength="2000" placeholder="Lo que sentiste o notaste al ver la mesa"></textarea></div>
     <div class="m-acciones"><button type="button" class="m-btn solo-ter" id="m-guardar">Guardar mesa</button><button type="button" class="m-btn m-sec" id="m-imagen">Descargar imagen</button><button type="button" class="m-btn m-sec solo-ter" id="m-diagrama">Descargar diagrama</button><button type="button" class="m-btn m-sec solo-ter" id="m-borrar" hidden>Borrar mesa</button></div>
     <p id="m-msg" class="m-msg" role="status"></p>
@@ -616,6 +618,8 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     bebe:    { et: 'Bebé',    g: '',  alto: 0.34, hs: 1.7,  piel: 0xf6dcc8, pelo: 0xe8c9a0, pe: 'calvo', ropa: 0xf3ecff, pant: 0xf3ecff },
     neutro:  { et: 'Neutro',  g: '',  alto: 0.95, hs: 1.12, piel: 0xe8d5c0, pelo: 0x8a8594, pe: 'calvo', ropa: 0xb7b2c2, pant: 0x8f8aa0 }
   };
+  // Todas las figuras miden lo mismo (cuerpo y cabeza), sea cual sea el personaje
+  Object.keys(PERS).forEach(function (k) { PERS[k].alto = 1; PERS[k].hs = 1.12; });
   var ASP_ORDEN = ['hombre', 'mujer', 'abuelo', 'abuela', 'joven_m', 'joven_f', 'nino', 'nina', 'bebe', 'neutro'];
   var ASP_DEF = { yo: 'neutro', padre: 'hombre', madre: 'mujer', hermano: 'joven_m', hermana: 'joven_f', pareja: 'neutro', hijo: 'nino', hija: 'nina',
     abuelo: 'abuelo', abuela: 'abuela', tio: 'hombre', tia: 'mujer', adulto: 'neutro', nino: 'nino', fallecido: 'neutro', excluido: 'neutro', aborto: 'bebe', otro: 'neutro' };
@@ -929,7 +933,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   // tamaño, postura (de pie o acostada), mirada y etiqueta
   function aplicarForma(f) {
     var o = objs[f.id]; if (!o) return; var R = ROLES[f.rol], t = f.tam || 1;
-    o.grupo.scale.setScalar(t * FIG * (state.sel === f.id ? 1.3 : 1));
+    o.grupo.scale.setScalar(FIG); // mismo tamaño para todas (la seleccionada se distingue por su aro dorado)
     var ac = !!f.acostado;
     o.cuerpo.rotation.x = ac ? -Math.PI / 2 : 0;
     o.cuerpo.position.set(0, ac ? 0.3 : 0, ac ? o.tope * 0.5 : 0);
@@ -1150,10 +1154,8 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       lista.forEach(function (c) {
         var it = el('div', 'cs-it' + (c.estado === 'autorizada' ? ' aut' : '')); it.appendChild(el('span', 'n', c.numero));
         var t = el('span', 't', (ROLES[c.rol] ? ROLES[c.rol].et : c.rol) + (c.nombre ? ' · ' + c.nombre : ''));
-        t.appendChild(el('i', '', c.estado === 'espera' ? 'En espera' : c.estado === 'autorizada' ? 'Autorizada: el consultante está eligiendo' : 'Colocada · ' + ((PERS[c.aspecto] || {}).et || '')));
+        t.appendChild(el('i', '', c.estado === 'colocada' ? 'Colocada · ' + ((PERS[c.aspecto] || {}).et || '') : 'El consultante está eligiendo su personaje'));
         it.appendChild(t);
-        if (c.estado === 'espera' || c.estado === 'colocada') { var go = el('button', 'go', c.estado === 'espera' ? 'Autorizar' : 'Cambiar personaje'); go.type = 'button'; go.addEventListener('click', function () { accionCasilla(c.id, 'autorizar'); }); it.appendChild(go); }
-        if (c.estado === 'autorizada') { var pa = el('button', '', 'Pausar'); pa.type = 'button'; pa.addEventListener('click', function () { accionCasilla(c.id, 'pausar'); }); it.appendChild(pa); }
         var q = el('button', '', '✕'); q.type = 'button'; q.title = 'Quitar casilla'; q.addEventListener('click', function () { accionCasilla(c.id, 'quitar'); }); it.appendChild(q);
         cont.appendChild(it);
       });
@@ -1163,7 +1165,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       lista.forEach(function (c) { var d = el('div', 'el-it'); d.appendChild(el('span', '', 'Representante ' + c.numero + (c.rol ? ' · ' + (ROLES[c.rol] ? ROLES[c.rol].et : c.rol) : '')));
         d.appendChild(el('i', '', c.estado === 'espera' ? 'Esperando autorización' : c.estado === 'autorizada' ? '¡Elige su personaje!' : 'Colocado · muévelo a su lugar')); l.appendChild(d); });
       var av = $('m-aviso-con'), pri = aut[0]; state.hayAut = !!pri; av.hidden = !pri; $('m-gal').classList.toggle('llama', !!pri);
-      if (pri) av.textContent = '👉 Tu terapeuta autorizó al Representante ' + pri.numero + (pri.rol ? ' (' + (ROLES[pri.rol] ? ROLES[pri.rol].et : pri.rol) + ')' : '') + '. Elige su personaje en la columna de personajes.';
+      if (pri) av.textContent = '👉 Tu terapeuta creó al Representante ' + pri.numero + (pri.rol ? ' (' + (ROLES[pri.rol] ? ROLES[pri.rol].et : pri.rol) + ')' : '') + '. Elige su personaje en la columna de personajes.';
       if (pri && casPrev && casPrev[pri.id] !== 'autorizada') { sonido(); mensaje('🔔 Es tu turno: elige un personaje.'); }
     }
     casPrev = {}; lista.forEach(function (c) { casPrev[c.id] = c.estado; });
@@ -1548,9 +1550,8 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     $('cs-yo').addEventListener('click', function () {
       function crearYo() {
         var nm = ($('m-cons').value || '').trim();
-        api('casilla_nueva', { cuerpo: { id: state.id, rol: 'yo', nombre: nm } }).then(function (j) {
+        api('casilla_nueva', { cuerpo: { id: state.id, rol: 'yo', nombre: nm } }).then(function () {
           if (!$('m-sala-on').checked) { $('m-sala-on').checked = true; marcar(); }
-          return api('casilla_accion', { cuerpo: { id: state.id, cid: j.cid, accion: 'autorizar' } });
         }).then(function () { mensaje('Listo: el consultante recibió el aviso para elegir su propia figura.'); leerCasillas(); }).catch(function (e) { mensaje(e.message, true); });
       }
       if (state.id) { crearYo(); return; }
@@ -1559,7 +1560,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     });
     $('cs-add').addEventListener('click', function () {
       function crear() {
-        api('casilla_nueva', { cuerpo: { id: state.id, rol: csr.value, nombre: $('cs-nombre').value } }).then(function () { $('cs-nombre').value = ''; if (!$('m-sala-on').checked) { $('m-sala-on').checked = true; marcar(); } mensaje('Casilla creada. Pulsa «Autorizar» cuando quieras que el consultante elija su personaje.'); leerCasillas(); }).catch(function (e) { mensaje(e.message, true); });
+        api('casilla_nueva', { cuerpo: { id: state.id, rol: csr.value, nombre: $('cs-nombre').value } }).then(function () { $('cs-nombre').value = ''; if (!$('m-sala-on').checked) { $('m-sala-on').checked = true; marcar(); } mensaje('Casilla creada. El consultante ya recibió el aviso para elegir su personaje.'); leerCasillas(); }).catch(function (e) { mensaje(e.message, true); });
       }
       if (state.id) { crear(); return; }
       // La mesa aún no está guardada: se guarda sola para poder crear la casilla
