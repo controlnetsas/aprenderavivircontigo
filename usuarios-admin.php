@@ -35,7 +35,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   $accion = $_POST['accion'] ?? ''; $uid = (int)($_POST['uid'] ?? 0);
   $q = $pdo->prepare("SELECT id, nombre, email, rol FROM usuarios WHERE id = ?"); $q->execute([$uid]); $u = $q->fetch(PDO::FETCH_ASSOC);
   if (!$u) { $aviso = 'No encontré esa cuenta.'; $esError = true; }
-  elseif ($accion === 'confirmar') {
+  elseif ($accion === 'wa_confirmar') {
+    // Enlace de confirmación nuevo, enviado por WhatsApp (no depende del correo)
+    $tk = bin2hex(random_bytes(32)); $pdo->prepare("UPDATE usuarios SET token_verificacion = ? WHERE id = ?")->execute([$tk, $uid]);
+    $t = $pdo->prepare("SELECT telefono FROM usuarios WHERE id = ?"); $t->execute([$uid]); $dg = preg_replace('/\D+/', '', (string)$t->fetchColumn());
+    if (strlen($dg) === 10 && $dg[0] === '3') $dg = '57' . $dg;
+    $tx = 'Hola ' . explode(' ', trim($u['nombre']))[0] . ', soy Carlos de Aprender a Vivir Contigo. Confirma tu correo con este enlace y entras directo a tu cuenta: ' . SITIO_URL . '/confirmar-correo.php?token=' . $tk;
+    header('Location: https://wa.me/' . $dg . '?text=' . rawurlencode($tx)); exit;
+  } elseif ($accion === 'confirmar') {
     $pdo->prepare("UPDATE usuarios SET email_verificado = 1, token_verificacion = NULL WHERE id = ?")->execute([$uid]);
     $aviso = 'Correo confirmado para ' . $u['email'] . '.';
   } elseif ($accion === 'eliminar') {
@@ -87,6 +94,7 @@ paginaInicio('Usuarios registrados');
       <td><div class="ua-ac">
         <?php if ((int)$u['email_verificado'] !== 1): ?>
         <form method="post"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="confirmar"><input type="hidden" name="uid" value="<?= $uid ?>"><button type="submit">Confirmar correo</button></form>
+        <form method="post" target="_blank"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="wa_confirmar"><input type="hidden" name="uid" value="<?= $uid ?>"><button type="submit">Enviar enlace por WhatsApp</button></form>
         <?php endif; ?>
         <?php if (!$ter): ?>
         <form method="post" onsubmit="return confirm('Se eliminará la cuenta y todos sus datos. Esta acción no se puede deshacer. ¿Continuar?')"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="eliminar"><input type="hidden" name="uid" value="<?= $uid ?>">

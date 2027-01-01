@@ -393,6 +393,7 @@ body:not(.vista-ter) .solo-ter{display:none!important}body.vista-ter .solo-con{d
 .m-fila-chk{display:flex;gap:8px;align-items:flex-start;font-weight:400;font-size:14px;margin:8px 0}.m-fila-chk input{margin-top:4px}
 .m-tamtxt{font-weight:600;color:var(--rosa)}
 @media(max-width:860px){
+  .m-pad{bottom:114px!important;right:8px!important;grid-template-columns:repeat(3,50px)!important;grid-template-rows:repeat(3,50px)!important}
   .m-gal{top:auto;left:8px;right:8px;bottom:8px;width:auto;height:96px;flex-direction:row;overflow-x:auto;overflow-y:hidden}.m-gal button{min-width:64px}.m-gal h4{display:none}
   .m-editor{display:block;height:auto}
   #m-canvas-wrap{height:62vh;min-height:340px;flex:none}
@@ -408,6 +409,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
 .av-it select{width:100%;margin-top:4px;padding:5px;border-radius:8px;border:1px solid var(--borde);font:inherit;font-size:13px}
 .av-bt{display:flex;gap:6px;margin-top:6px}.av-bt button{flex:1;border-radius:999px;border:0;padding:7px 10px;font:600 12.5px Poppins,Arial,sans-serif;cursor:pointer}
 .av-ok{background:#211A33;color:#F5C343}.av-no{background:#eee;color:#555}
+.m-pad{position:absolute;right:10px;bottom:46px;z-index:6;display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,46px);gap:4px;touch-action:none;user-select:none}.m-pad button{border:2px solid #F5C343;background:rgba(33,26,51,.82);color:#F5C343;border-radius:14px;font-size:18px;cursor:pointer;touch-action:none}.m-pad button:active{background:#F5C343;color:#211A33}.m-pad [data-d="0,1"]{grid-column:2;grid-row:1}.m-pad [data-d="-1,0"]{grid-column:1;grid-row:2}.m-pad [data-d="1,0"]{grid-column:3;grid-row:2}.m-pad [data-d="0,-1"]{grid-column:2;grid-row:3}.m-pad small{grid-column:2;grid-row:2;align-self:center;justify-self:center;color:#F5C343;font:600 11px Poppins,Arial,sans-serif}
 #m-aviso-flot{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;background:#211A33;color:#F5C343;border:2px solid #F5C343;border-radius:999px;padding:9px 18px;font:600 14px Poppins,Arial,sans-serif;cursor:pointer;box-shadow:0 8px 26px rgba(0,0,0,.3);animation:avpulso 1.6s infinite}
 .el-it{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;padding:5px 0;border-bottom:1px solid var(--borde)}.el-it i{font-style:normal;color:var(--mut)}
 .m-card .pen{background:#F5C343;color:#211A33;border-radius:999px;padding:3px 10px;font:700 12px Poppins,Arial,sans-serif;display:inline-block;margin-top:6px}
@@ -447,7 +449,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
 </main>
 <?php else: ?>
 <main class="m-editor">
-  <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><button type="button" id="m-aviso-flot" class="solo-ter" hidden></button><div id="m-aviso-con" class="solo-con" hidden></div><div id="m-presencia" class="solo-ter" hidden></div><div id="m-admision" class="solo-ter" hidden></div><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
+  <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><button type="button" id="m-aviso-flot" class="solo-ter" hidden></button><div id="m-aviso-con" class="solo-con" hidden></div><div id="m-presencia" class="solo-ter" hidden></div><div id="m-admision" class="solo-ter" hidden></div><div id="m-pad" class="m-pad" hidden aria-label="Mover la figura seleccionada"><button type="button" data-d="0,1" aria-label="Adelante">▲</button><button type="button" data-d="-1,0" aria-label="Izquierda">◀</button><button type="button" data-d="1,0" aria-label="Derecha">▶</button><button type="button" data-d="0,-1" aria-label="Atrás">▼</button><small>Mover</small></div><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
     <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label class="solo-vivo"><input type="checkbox" id="v-vivo" checked> En vivo <small id="m-vivo-txt" class="m-mut">Cambios compartidos al instante</small></label><button type="button" id="v-acercar">Acercar a las figuras</button><label class="solo-ter"><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label class="solo-ter"><input type="checkbox" id="v-nombres" checked> Nombres</label><label class="solo-ter"><input type="checkbox" id="v-galeria" checked> Personajes</label><label class="solo-ter"><input type="checkbox" id="v-simples"> Figuras simples</label></div>
     <div class="m-leyenda" style="padding:0 14px 8px;background:#fff"><span><i style="background:#F5C343"></i>Adelante</span><span><i style="background:#5b7fb5"></i>Atrás</span><span><i style="background:#C2607D"></i>Derecha</span><span><i style="background:#5aa469"></i>Izquierda</span></div></section>
   <aside class="m-panel">
@@ -467,15 +469,16 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       <div id="m-ficha" class="m-mut solo-ter" hidden style="background:#fff6d9;border-radius:12px;padding:10px 12px;margin-top:8px"></div>
       <p class="m-mut solo-ter" id="m-dueno"></p></div>
     <div class="m-bloque solo-ter" id="m-b-roles"><h2>1. Agrega figuras</h2><div id="m-roles" class="m-roles"></div></div>
-    <p class="m-mut" id="m-ciego-aviso" hidden>Cada representante lleva un rol que solo conoce tu terapeuta. Toca una figura y elige a su derecha, en «Personajes», cuál lo representa. Cámbiale el tamaño, acuéstala o gírala como lo sientas.</p>
+    <p class="m-mut" id="m-ciego-aviso" hidden>Cada representante lleva un rol que solo conoce tu terapeuta. Toca una figura y elige en «Personajes» cuál lo representa; si quieres, puedes cambiarlo después. Muévela arrastrándola o con las flechas.</p>
     <div class="m-bloque" id="m-sel"><h2>2. Figura seleccionada</h2><p class="m-mut" id="m-sel-vacio">Toca una figura en el espacio para editarla.</p>
       <div id="m-sel-form" hidden>
         <div id="m-fila-nombre"><label for="m-nombre">Nombre</label><input id="m-nombre" autocomplete="off" maxlength="40"></div>
-        <label for="g-tam">Tamaño: <span class="m-tamtxt" id="m-tam-txt">mediano</span></label><input type="range" id="g-tam" min="50" max="180" step="5" value="100" aria-label="Tamaño de la figura">
-        <label class="m-fila-chk"><input type="checkbox" id="g-acostado"><span>Acostado/a (en el suelo)</span></label>
-        <p class="m-mut">Aspecto: toca un personaje en la columna de la izquierda.</p>
-        <label>Hacia dónde mira</label><div class="m-giro"><button type="button" id="g-izq" aria-label="Girar a la izquierda">↺ 15°</button><input type="range" id="g-rot" min="0" max="359" aria-label="Orientación"><button type="button" id="g-der" aria-label="Girar a la derecha">↻ 15°</button></div>
-        <label for="g-mirar">Mirar hacia…</label><select id="g-mirar"></select>
+        <label for="g-tam" class="solo-ter">Tamaño: <span class="m-tamtxt" id="m-tam-txt">mediano</span></label><input class="solo-ter" type="range" id="g-tam" min="50" max="180" step="5" value="100" aria-label="Tamaño de la figura">
+        <label class="m-fila-chk solo-ter"><input type="checkbox" id="g-acostado"><span>Acostado/a (en el suelo)</span></label>
+        <p class="m-mut solo-ter">Aspecto: toca un personaje en la columna de la izquierda.</p>
+        <p class="m-mut solo-con">Para cambiar tu personaje, toca otro en la columna de la izquierda. Para moverlo, arrástralo o usa las flechas sobre la mesa.</p>
+        <label class="solo-ter">Hacia dónde mira</label><div class="m-giro solo-ter"><button type="button" id="g-izq" aria-label="Girar a la izquierda">↺ 15°</button><input type="range" id="g-rot" min="0" max="359" aria-label="Orientación"><button type="button" id="g-der" aria-label="Girar a la derecha">↻ 15°</button></div>
+        <label for="g-mirar" class="solo-ter">Mirar hacia…</label><select id="g-mirar" class="solo-ter"></select>
         <p class="m-mut solo-ter" id="m-dist"></p>
         <button type="button" class="m-peligro" id="m-quitar">Quitar esta figura</button></div></div>
     <div class="m-bloque"><h2>3. Frases para decir</h2><div id="m-frases"><p class="m-mut">Selecciona una figura. Si está mirando a otra, verás frases que le puede decir.</p></div></div>
@@ -950,6 +953,24 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     x = Math.max(-10.7, Math.min(10.7, x)); z = Math.max(-10.7, Math.min(10.7, z));
     f.x = x; f.z = z; colocar(f); marcar(); canvas.style.cursor = 'grabbing'; distancias(); frases();
   }
+  function moverSel(ax, ay) {
+    var f = porId(state.sel); if (!f || state.previa) return;
+    var t = controls.target, fx = t.x - camera.position.x, fz = t.z - camera.position.z, L = Math.hypot(fx, fz);
+    if (L < 0.05) { fx = 0; fz = -1; } else { fx /= L; fz /= L; }
+    var rx = -fz, rz = fx, paso = 0.4;
+    f.x = Math.max(-10.7, Math.min(10.7, f.x + (fx * ay + rx * ax) * paso)); f.z = Math.max(-10.7, Math.min(10.7, f.z + (fz * ay + rz * ax) * paso));
+    colocar(f); marcar(); distancias(); frases();
+  }
+  (function () {
+    var pad = $('m-pad'), rep = null, tm = null;
+    function parar() { clearInterval(rep); clearTimeout(tm); rep = tm = null; }
+    pad.querySelectorAll('button').forEach(function (b) {
+      var d = b.dataset.d.split(',').map(Number);
+      b.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); moverSel(d[0], d[1]); parar(); tm = setTimeout(function () { rep = setInterval(function () { moverSel(d[0], d[1]); }, 70); }, 350); });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { b.addEventListener(ev, parar); });
+    });
+    pad.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+  })();
   function alSoltar(ev) {
     if (arrastre && inicioClic && ev && Math.hypot(ev.clientX - inicioClic.x, ev.clientY - inicioClic.y) < 5) enfocar(arrastre.id);
     if (arrastre) { arrastre = null; controls.enabled = true; canvas.style.cursor = ''; }
@@ -966,7 +987,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   // ---------- panel ----------
   function panelSel() {
     var f = porId(state.sel), form = $('m-sel-form');
-    $('m-sel-vacio').hidden = !!f; form.hidden = !f; if (!f) return;
+    $('m-sel-vacio').hidden = !!f; form.hidden = !f; var pd = $('m-pad'); if (pd) pd.hidden = !f || !!state.previa; if (!f) return;
     $('m-fila-nombre').hidden = oculto(); $('m-quitar').hidden = oculto();
     $('m-nombre').value = f.nombre; $('m-nombre').placeholder = ROLES[f.rol].et;
     $('g-tam').value = Math.round((f.tam || 1) * 100); textoTam(f); $('g-acostado').checked = !!f.acostado;
@@ -1075,7 +1096,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       var l = $('m-elec-lista'); l.textContent = ''; $('cs-vacio').hidden = lista.length > 0;
       lista.forEach(function (c) { var d = el('div', 'el-it'); d.appendChild(el('span', '', 'Representante ' + c.numero + (c.rol ? ' · ' + (ROLES[c.rol] ? ROLES[c.rol].et : c.rol) : '')));
         d.appendChild(el('i', '', c.estado === 'espera' ? 'Esperando autorización' : c.estado === 'autorizada' ? '¡Elige su personaje!' : 'Colocado · muévelo a su lugar')); l.appendChild(d); });
-      var av = $('m-aviso-con'), pri = aut[0]; av.hidden = !pri; $('m-gal').classList.toggle('llama', !!pri);
+      var av = $('m-aviso-con'), pri = aut[0]; state.hayAut = !!pri; av.hidden = !pri; $('m-gal').classList.toggle('llama', !!pri);
       if (pri) av.textContent = '👉 Tu terapeuta autorizó al Representante ' + pri.numero + (pri.rol ? ' (' + (ROLES[pri.rol] ? ROLES[pri.rol].et : pri.rol) + ')' : '') + '. Elige su personaje en la columna de personajes.';
       if (pri && casPrev && casPrev[pri.id] !== 'autorizada') { sonido(); mensaje('🔔 Es tu turno: elige un personaje.'); }
     }
@@ -1144,7 +1165,12 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       var b = el('button'); b.type = 'button'; b.dataset.asp = a; b.title = PERS[a].et;
       var im = el('img'); im.alt = PERS[a].et; im.src = r.domElement.toDataURL('image/png'); b.appendChild(im); b.appendChild(document.createTextNode(PERS[a].et));
       b.addEventListener('click', function () {
-        if (!esT() && !CFG.esTerapeuta) { elegirCasilla(a); return; }
+        if (!esT() && !CFG.esTerapeuta) {
+          var fs = porId(state.sel);
+          if (!state.hayAut && fs && fs.num) { fs.aspecto = a; reconstruir(fs); marcar(); panelSel(); mensaje('Cambiaste tu personaje: ' + (PERS[a] || {}).et + '.'); return; }
+          if (!state.hayAut && !fs) { mensaje('Toca tu figura en la mesa y luego elige otro personaje para cambiarla.', true); return; }
+          elegirCasilla(a); return;
+        }
         if (!esT()) { mensaje('En la vista previa no se envían figuras.', true); return; }
         var f = porId(state.sel); if (!f) { mensaje('Primero toca una figura en la mesa y luego elige su personaje.', true); return; }
         f.aspecto = a; reconstruir(f); marcar(); panelSel();
@@ -1421,8 +1447,13 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     $('sl-reint').addEventListener('click', function () { api('sala_pedir', { cuerpo: { id: state.id } }).then(leerCasillas); });
     var csr = $('cs-rol'); Object.keys(ROLES).forEach(function (k) { var o = el('option', '', ROLES[k].et); o.value = k; csr.appendChild(o); }); csr.value = 'madre';
     $('cs-add').addEventListener('click', function () {
-      if (!state.id) { mensaje('Guarda la mesa una vez antes de crear casillas.', true); return; }
-      api('casilla_nueva', { cuerpo: { id: state.id, rol: csr.value, nombre: $('cs-nombre').value } }).then(function () { $('cs-nombre').value = ''; if (!$('m-sala-on').checked) { $('m-sala-on').checked = true; marcar(); } leerCasillas(); }).catch(function (e) { mensaje(e.message, true); });
+      function crear() {
+        api('casilla_nueva', { cuerpo: { id: state.id, rol: csr.value, nombre: $('cs-nombre').value } }).then(function () { $('cs-nombre').value = ''; if (!$('m-sala-on').checked) { $('m-sala-on').checked = true; marcar(); } mensaje('Casilla creada. Pulsa «Autorizar» cuando quieras que el consultante elija su personaje.'); leerCasillas(); }).catch(function (e) { mensaje(e.message, true); });
+      }
+      if (state.id) { crear(); return; }
+      // La mesa aún no está guardada: se guarda sola para poder crear la casilla
+      if (!$('m-titulo').value.trim()) $('m-titulo').value = 'Mesa de ' + (($('m-cons').value || '').trim() || 'consultante');
+      guardar().then(function () { if (state.id) crear(); });
     });
     ['m-titulo', 'm-tema', 'm-cons', 'm-notas', 'm-notas-ter', 'm-meet'].forEach(function (i) { $(i).addEventListener('input', marcar); });
     function actualizaMeet() { var v = $('m-meet').value.trim(), ok = /^https:\/\/meet\.google\.com\//i.test(v), b = $('m-meet-unir'); b.hidden = !ok; if (ok) b.href = v; }
