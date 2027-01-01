@@ -249,6 +249,7 @@ if (isset($_GET['api'])) {
     mesaJson(['ok' => true]);
   }
   if ($api === 'borrar') {
+    if (!$esTerapeuta) mesaJson(['error' => 'Solo el terapeuta puede borrar una mesa.'], 403);
     $q = $pdo->prepare("SELECT id, usuario_id FROM constelaciones WHERE id = ?"); $q->execute([(int)($in['id'] ?? 0)]); $f = $q->fetch(PDO::FETCH_ASSOC);
     if (!mesaPuede($f, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
     $pdo->prepare("DELETE FROM constelaciones WHERE id = ?")->execute([$f['id']]);
@@ -347,6 +348,12 @@ h1,h2,button,label,.m-btn,.m-marca,.m-vistas{font-family:Poppins,Arial,sans-seri
 body.vista-ter .m-top{background:#211A33;border-bottom-color:#463058}body.vista-ter .m-top .m-marca,body.vista-ter .m-top .m-marca *,body.vista-ter .m-top nav a{color:#fff}
 body.vista-ter .m-rol-tag{background:#F5C343;color:#211A33}
 body.vista-ter .m-previa{background:transparent;border-color:#F5C343;color:#F5C343}
+/* Colores distintos: terapeuta = azul noche y dorado · consultante = rosa y lila */
+body.vista-ter{background:#eeeaf5}body.vista-ter .m-bloque{border-left:5px solid #211A33}body.vista-ter .m-bloque h2{color:#211A33}
+body.vista-con{background:#fbeef3}body.vista-con .m-top{background:#C2607D;border-bottom-color:#a84d69}body.vista-con .m-top .m-marca,body.vista-con .m-top .m-marca *,body.vista-con .m-top nav a{color:#fff}
+body.vista-con .m-rol-tag{background:#fff;color:#a84d69}body.vista-con .m-bloque{border-left:5px solid #C2607D}body.vista-con .m-bloque h2{color:#a84d69}
+body.vista-con .m-btn{background:#C2607D;color:#fff}body.vista-con .m-vistas button{border-color:#C2607D;color:#a84d69}body.vista-con .m-gal button.on{border-color:#C2607D}body.vista-con .m-gal button:hover{border-color:#C2607D;background:#fff5f8}
+body.vista-con #m-canvas-wrap{box-shadow:0 0 0 3px #C2607D}body.vista-ter #m-canvas-wrap{box-shadow:0 0 0 3px #211A33}
 body:not(.vista-ter) .solo-ter{display:none!important}body.vista-ter .solo-con{display:none!important}
 .m-hero-ter{background:linear-gradient(135deg,#211A33,#463058 60%,#C2607D)}.m-btn-sec{background:transparent!important;border:2px solid #F5C343;color:#F5C343!important}
 .m-guia{background:#e9f8ef;border-radius:14px;padding:12px 14px;font-size:14.5px}.m-guia b{display:block;font-family:Poppins,Arial,sans-serif;margin-bottom:4px}.m-guia ol{margin:0;padding-left:20px}#m-video .m-btn{margin:6px 8px 6px 0;font-size:14px;padding:10px 18px}#m-video .m-btn-pri{background:var(--azul);color:#fff}#m-video h3{margin:0 0 6px}.m-btn:hover{filter:brightness(.96)}.m-btn.m-sec{background:#fff;border:2px solid var(--azul)}
@@ -450,7 +457,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
 <?php else: ?>
 <main class="m-editor">
   <section class="m-escena"><div id="m-canvas-wrap"><canvas id="m-canvas"></canvas><button type="button" id="m-aviso-flot" class="solo-ter" hidden></button><div id="m-aviso-con" class="solo-con" hidden></div><div id="m-presencia" class="solo-ter" hidden></div><div id="m-admision" class="solo-ter" hidden></div><div id="m-pad" class="m-pad" hidden aria-label="Mover la figura seleccionada"><button type="button" data-d="0,1" aria-label="Adelante">▲</button><button type="button" data-d="-1,0" aria-label="Izquierda">◀</button><button type="button" data-d="1,0" aria-label="Derecha">▶</button><button type="button" data-d="0,-1" aria-label="Atrás">▼</button><small>Mover</small></div><div id="m-gal" class="m-gal" aria-label="Personajes"><h4>Personajes</h4></div><div id="m-ayuda" class="m-ayuda">Toca una figura para moverla. Arrastra el piso para girar la vista; con dos dedos o la rueda acercas y alejas.</div></div>
-    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label class="solo-vivo"><input type="checkbox" id="v-vivo" checked> En vivo <small id="m-vivo-txt" class="m-mut">Cambios compartidos al instante</small></label><button type="button" id="v-acercar">Acercar a las figuras</button><label class="solo-ter"><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label class="solo-ter"><input type="checkbox" id="v-nombres" checked> Nombres</label><label class="solo-ter"><input type="checkbox" id="v-galeria" checked> Personajes</label><label class="solo-ter"><input type="checkbox" id="v-simples"> Figuras simples</label></div>
+    <div class="m-vistas"><button type="button" id="v-arriba">Vista desde arriba</button><button type="button" id="v-frente">Vista de frente</button><label class="solo-vivo solo-ter"><input type="checkbox" id="v-vivo" checked> En vivo <small id="m-vivo-txt" class="m-mut">Cambios compartidos al instante</small></label><button type="button" id="v-acercar">Acercar a las figuras</button><label class="solo-ter"><input type="checkbox" id="v-miradas" checked> Mostrar miradas</label><label class="solo-ter"><input type="checkbox" id="v-nombres" checked> Nombres</label><label class="solo-ter"><input type="checkbox" id="v-galeria" checked> Personajes</label><label class="solo-ter"><input type="checkbox" id="v-simples"> Figuras simples</label></div>
     <div class="m-leyenda" style="padding:0 14px 8px;background:#fff"><span><i style="background:#F5C343"></i>Adelante</span><span><i style="background:#5b7fb5"></i>Atrás</span><span><i style="background:#C2607D"></i>Derecha</span><span><i style="background:#5aa469"></i>Izquierda</span></div></section>
   <aside class="m-panel">
     <div class="m-bloque solo-ter" id="m-casillas"><h2>Representantes por números</h2>
@@ -489,10 +496,10 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       <a class="m-btn m-btn-pri" id="m-meet-unir" href="#" target="_blank" rel="noopener" hidden>Unirme a la videollamada</a>
       <p class="m-mut">Usa Meet para la voz y el video, y mantén esta mesa abierta en tu dispositivo: los cambios se ven al instante en ambas pantallas.</p></div>
     <div class="m-bloque solo-ter"><label for="m-notas-ter">Notas privadas del terapeuta</label><textarea id="m-notas-ter" rows="4" maxlength="4000" placeholder="Solo tú las ves. El consultante no tiene acceso a este espacio."></textarea></div>
-    <div class="m-bloque solo-con m-guia"><b>Cómo usar tu mesa</b><ol><li>Tu terapeuta te avisará cuando puedas elegir el personaje de cada representante.</li><li>Elígelo a la izquierda y aparecerá en la mesa.</li><li>Luego arrástralo al lugar donde lo sientes, gíralo hacia donde mira y cambia su tamaño según cómo lo percibes.</li><li>Guarda tu mesa: tu terapeuta podrá verla.</li></ol></div>
+    <div class="m-bloque solo-con m-guia"><b>Cómo usar tu mesa</b><ol><li>Tu terapeuta te avisará cuando puedas elegir el personaje de cada representante.</li><li>Elígelo a la izquierda y aparecerá en la mesa.</li><li>Luego arrástralo (o usa las flechas) al lugar donde lo sientes. Si quieres, puedes cambiarle el personaje tocando otro.</li><li>Tu mesa se guarda sola: tu terapeuta la ve en vivo.</li></ol></div>
     <div class="m-bloque solo-con" id="m-elec"><h2>Mis representantes</h2><p class="m-mut" id="cs-vacio">Tu terapeuta te irá autorizando uno por uno. Te avisaremos aquí cuando sea el momento de elegir un personaje.</p><div id="m-elec-lista"></div></div></div>
     <div class="m-bloque"><label for="m-notas">Notas de la mesa</label><textarea id="m-notas" rows="3" maxlength="2000" placeholder="Lo que sentiste o notaste al ver la mesa"></textarea></div>
-    <div class="m-acciones"><button type="button" class="m-btn" id="m-guardar">Guardar mesa</button><button type="button" class="m-btn m-sec" id="m-imagen">Descargar imagen</button><button type="button" class="m-btn m-sec solo-ter" id="m-diagrama">Descargar diagrama</button><button type="button" class="m-btn m-sec" id="m-borrar" hidden>Borrar mesa</button></div>
+    <div class="m-acciones"><button type="button" class="m-btn solo-ter" id="m-guardar">Guardar mesa</button><button type="button" class="m-btn m-sec" id="m-imagen">Descargar imagen</button><button type="button" class="m-btn m-sec solo-ter" id="m-diagrama">Descargar diagrama</button><button type="button" class="m-btn m-sec solo-ter" id="m-borrar" hidden>Borrar mesa</button></div>
     <p id="m-msg" class="m-msg" role="status"></p>
     <p class="m-aviso">Ejercicio complementario. Las frases son apoyo para reflexionar y no sustituyen un acompañamiento terapéutico.</p>
   </aside>
@@ -1435,6 +1442,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     if ($('m-previa')) $('m-previa').addEventListener('click', function () {
       state.previa = !state.previa;
       document.body.classList.toggle('vista-ter', !state.previa);
+      document.body.classList.toggle('vista-con', state.previa);
       this.textContent = state.previa ? 'Volver a vista de terapeuta' : 'Ver como consultante';
       $('m-rol-tag').textContent = state.previa ? 'Así lo ve el consultante' : 'Vista del terapeuta';
       modoCiego();
@@ -1477,6 +1485,12 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
         (j.datos.figuras || []).forEach(function (f) { if (ROLES[f.rol]) agregar(f.rol, f); }); setTimeout(encuadrar, 300); iniciarAvisos(); state.version = j.version || ''; state.meetSala = j.meet_sala || ''; $('m-sala-on').checked = !!j.sala_activa; pintarSala(j.sala);
         refrescarEtiquetas();
         if (CFG.esTerapeuta && !j.mio) $('m-email').value = j.dueno_email || '';
+        if (j.ficha && j.ficha.nombre) { // el nombre del consultante sale de sus datos de registro
+          var nr = String(j.ficha.nombre).trim(), pt = $('m-titulo').value.trim();
+          if ($('m-cons').value.trim() !== nr) { $('m-cons').value = nr; state.sucio = true; }
+          if (!pt || /^Mesa de (consultante|la persona)?$/i.test(pt) || /^Mesa de /i.test(pt) && pt.length < 40 && (j.datos.consultante || '') !== '' && pt === 'Mesa de ' + j.datos.consultante) { $('m-titulo').value = 'Mesa de ' + nr; state.sucio = true; }
+          refrescarEtiquetas();
+        }
         if (j.ficha) { var fx = $('m-ficha'); fx.hidden = false; fx.textContent = ''; var sx = { mujer: 'Mujer', hombre: 'Hombre', otro: 'Otro' };
           fx.appendChild(el('b', null, 'Datos del consultante: ')); fx.appendChild(document.createTextNode(j.ficha.nombre + ' · ' + (j.ficha.edad || '?') + ' años · ' + (sx[j.ficha.sexo] || '') + ' · Tema: ' + j.ficha.tema_consulta));
           // Figura del consultante según su sexo (el terapeuta puede cambiarla)
