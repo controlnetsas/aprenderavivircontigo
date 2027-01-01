@@ -430,12 +430,20 @@ body:not(.vista-ter) .solo-ter{display:none!important}body.vista-ter .solo-con{d
 .m-fila-chk{display:flex;gap:8px;align-items:flex-start;font-weight:400;font-size:14px;margin:8px 0}.m-fila-chk input{margin-top:4px}
 .m-tamtxt{font-weight:600;color:var(--rosa)}
 @media(max-width:860px){
-  .m-pad{bottom:114px!important;right:8px!important;grid-template-columns:repeat(3,50px)!important;grid-template-rows:repeat(3,50px)!important}
+  /* Celular: la mesa arriba y los controles en una franja propia abajo, sin tapar la mesa */
+  #m-canvas-wrap{height:calc(60vh + 168px)!important;min-height:480px!important}
+  #m-canvas{top:0!important;bottom:auto!important;height:calc(100% - 168px)!important}
+  .m-pad{display:flex!important;left:8px!important;right:8px!important;bottom:112px!important;width:auto!important;gap:6px!important;grid-template-columns:none!important;grid-template-rows:none!important}
+  .m-pad button{flex:1;height:48px;order:3;font-size:20px}.m-pad small{display:none}
+  .m-pad #p-des{order:1}.m-pad [data-d="-1,0"]{order:2}.m-pad [data-d="0,1"]{order:3}.m-pad [data-d="0,-1"]{order:4}.m-pad [data-d="1,0"]{order:5}.m-pad #p-reh{order:6}
+  .m-ayuda{bottom:180px!important}
+  .m-pad[hidden]{display:none!important}
+  #m-aviso-con{font-size:13px!important;padding:7px 12px!important;max-width:90%!important;top:6px!important}
   .m-gal{top:auto;left:8px;right:8px;bottom:8px;width:auto;height:96px;flex-direction:row;overflow-x:auto;overflow-y:hidden}.m-gal button{min-width:64px}.m-gal h4{display:none}
   .m-editor{display:block;height:auto}
   .m-top{flex-wrap:wrap;padding:8px 12px}.m-top nav{flex-wrap:wrap;gap:6px 14px;font-size:13px;justify-content:flex-start}
   body.vista-ter .m-panel,body.vista-con .m-panel{border-left:0!important;border-top:4px solid #211A33}body.vista-con .m-panel{border-top-color:#C2607D}
-  #m-canvas-wrap{height:62vh;min-height:340px;flex:none}
+  #m-canvas-wrap{flex:none}
   .m-panel{border-left:0;border-top:1px solid var(--borde)}
 }
 
@@ -774,7 +782,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     })();
   }
   function ajustar() {
-    var w = wrap.clientWidth, h = wrap.clientHeight; if (!w || !h) return;
+    var w = canvas.clientWidth || wrap.clientWidth, h = canvas.clientHeight || wrap.clientHeight; if (!w || !h) return;
     renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
   }
 
