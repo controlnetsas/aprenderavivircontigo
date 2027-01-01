@@ -19,6 +19,7 @@ $pdo = conexionDB();
 prepararBaseEvaluaciones($pdo); // agrega solo las columnas nuevas (sin phpMyAdmin)
 prepararBaseMesaEnlaces($pdo);   // tablas de invitaciones a la mesa
 try { $pdo->exec("ALTER TABLE constelaciones ADD COLUMN cerrada_en DATETIME NULL"); } catch (Throwable $e) { /* ya existe */ }
+try { $pdo->exec("ALTER TABLE mesa_sala ADD COLUMN ingreso_en DATETIME NULL"); } catch (Throwable $e) { /* ya existe */ }
 $tid = (int)$terapeuta['id'];
 
 function consultantesEsperando(PDO $pdo): array {
@@ -29,6 +30,16 @@ function consultantesEsperando(PDO $pdo): array {
   } catch (Throwable $e) {}
   return array_values($r);
 }
+// Consultantes que ya ingresaron (admitidos y presentes ahora) — confirma el ingreso al terapeuta
+function consultantesIngresados(PDO $pdo): array {
+  $r = [];
+  try {
+    $q = $pdo->query("SELECT f.nombre, f.mesa_id, s.ultimo_latido, s.ingreso_en FROM mesa_sala s JOIN fichas_mesa f ON f.mesa_id = s.mesa_id WHERE s.estado = 'admitido' AND s.ingreso_en IS NOT NULL");
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $x) if ($x['ultimo_latido'] && time() - strtotime($x['ultimo_latido']) < 15) $r[] = ['mesa_id' => (int)$x['mesa_id'], 'nombre' => $x['nombre'], 'hora' => date('H:i', strtotime($x['ingreso_en']))];
+  } catch (Throwable $e) {}
+  return $r;
+}
+if (($_GET['ingresos'] ?? '') === '1') { header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store'); echo json_encode(consultantesIngresados($pdo)); exit; }
 if (($_GET['esperando'] ?? '') === '1') { header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store'); echo json_encode(consultantesEsperando($pdo)); exit; }
 
 $VIGENCIAS = ['+24 hours' => '24 horas', '+3 days' => '3 días', '+7 days' => '7 días', '+30 days' => '30 días'];
@@ -287,9 +298,9 @@ try {
   $enlacesMesa = $pdo->query("SELECT * FROM enlaces_mesa WHERE activo = 1 ORDER BY id DESC LIMIT 30")->fetchAll(PDO::FETCH_ASSOC);
   $fichasMesa = $pdo->query("SELECT f.*, u.email, u.telefono, u.email_verificado, u.token_verificacion, c.cerrada_en, (SELECT COUNT(*) FROM constelaciones x WHERE x.usuario_id = f.usuario_id) AS n_mesas FROM fichas_mesa f JOIN usuarios u ON u.id = f.usuario_id LEFT JOIN constelaciones c ON c.id = f.mesa_id ORDER BY f.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
   // cada invitación usada → su ficha, su mesa y si el consultante está esperando en la sala
-  $fichaPorEnlace = []; $salaMesa = [];
+  $fichaPorEnlace = []; $salaMesa = []; $ingresoMesa = [];
   foreach ($fichasMesa as $fx) if (!empty($fx['enlace_id']) && empty($fichaPorEnlace[$fx['enlace_id']])) $fichaPorEnlace[$fx['enlace_id']] = $fx;
-  try { foreach ($pdo->query("SELECT mesa_id, estado, ultimo_latido FROM mesa_sala")->fetchAll(PDO::FETCH_ASSOC) as $sx) $salaMesa[(int)$sx['mesa_id']] = ($sx['ultimo_latido'] && time() - strtotime($sx['ultimo_latido']) < 15) ? $sx['estado'] : ''; } catch (Throwable $e) {}
+  try { foreach ($pdo->query("SELECT mesa_id, estado, ultimo_latido, ingreso_en FROM mesa_sala")->fetchAll(PDO::FETCH_ASSOC) as $sx) { if (!empty($sx['ingreso_en']) && $sx['estado'] === 'admitido') $ingresoMesa[(int)$sx['mesa_id']] = strtotime($sx['ingreso_en']); $salaMesa[(int)$sx['mesa_id']] = ($sx['ultimo_latido'] && time() - strtotime($sx['ultimo_latido']) < 15) ? $sx['estado'] : ''; } } catch (Throwable $e) {}
 } catch (Throwable $e) { error_log('portal mesa: ' . $e->getMessage()); }
 
 // Evaluaciones
@@ -353,6 +364,7 @@ if ($mesasNuevas): ?>
 <?php endif; ?>
 
 <?php $esperando = consultantesEsperando($pdo); ?>
+<div id="banner-ingreso" style="margin-bottom:8px"></div>
 <div id="banner-sala" style="margin-bottom:16px<?= $esperando ? '' : ';display:none' ?>">
 <?php foreach ($esperando as $w): ?>
   <div class="card" style="border:2px solid #F5C343;background:#fffbea;display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:8px">
@@ -464,7 +476,7 @@ if ($mesasNuevas): ?>
         <?php if ($se === 'esperando'): ?><div style="margin-bottom:6px"><span class="est" style="background:#fff3cf;color:#8a6200">🚪 En sala de espera</span></div>
         <a class="btn btn-primary" href="/mesa-sistemica.php?id=<?= (int)$fx['mesa_id'] ?>">Entrar a esta mesa y admitir</a>
         <?php else: ?><a class="btn btn-outline-dark" href="/mesa-sistemica.php?id=<?= (int)$fx['mesa_id'] ?>">Abrir su mesa</a><?php endif; ?>
-        <div class="mut" style="font-size:13px;margin-top:4px"><?= h($fx['nombre']) ?> se registró<?= $se === 'esperando' ? ' · <strong style="color:#b07d00">🚪 esperando admisión</strong>' : ($se === 'admitido' ? ' · <strong style="color:#2a9d5b">● en la mesa</strong>' : '') ?></div>
+        <div class="mut" style="font-size:13px;margin-top:4px"><?= h($fx['nombre']) ?> se registró<?= $se === 'esperando' ? ' · <strong style="color:#b07d00">🚪 esperando admisión</strong>' : ($se === 'admitido' ? ' · <strong style="color:#2a9d5b">✅ ingresó a la mesa' . (!empty($ingresoMesa[(int)$fx['mesa_id']]) ? ' a las ' . date('H:i', $ingresoMesa[(int)$fx['mesa_id']]) : '') . ' · ● en la mesa</strong>' : '') ?></div>
       <?php elseif ($st === 'activo'): ?><div class="mut" style="font-size:13px;margin-bottom:4px">La mesa se crea cuando se registre.</div><?php endif; ?>
       <?php if ($st === 'activo'): ?>
         <button class="btn btn-outline-dark" type="button" onclick="navigator.clipboard.writeText('<?= h($lk) ?>');this.textContent='¡Copiado!'">Copiar</button>
@@ -492,7 +504,7 @@ if ($mesasNuevas): ?>
         <?php $sf = $salaMesa[(int)$f['mesa_id']] ?? ''; if ($sf === 'esperando'): ?><div style="margin-bottom:6px"><span class="est" style="background:#fff3cf;color:#8a6200">🚪 En sala de espera</span></div>
         <a class="btn btn-primary" href="/mesa-sistemica.php?id=<?= (int)$f['mesa_id'] ?>">Entrar a esta mesa y admitir</a>
         <?php else: ?><a class="btn btn-outline-dark" href="/mesa-sistemica.php?id=<?= (int)$f['mesa_id'] ?>">Abrir su mesa</a><?php endif; ?>
-        <?= $sf === 'admitido' ? '<span class="est e-activo">● En la mesa</span>' : '' ?>
+        <?php $ing = $ingresoMesa[(int)$f['mesa_id']] ?? 0; if ($ing): ?><span class="est e-activo" title="Confirmación de ingreso">✅ Ingresó a la mesa a las <?= date('H:i', $ing) ?><?= $sf === 'admitido' ? ' · ● ahora en la mesa' : ' · ya salió' ?></span><?php elseif ($sf === 'admitido'): ?><span class="est e-activo">● En la mesa</span><?php endif; ?>
         <?php if ($dg || !$ver): ?><a class="btn btn-outline-dark" target="_blank" rel="noopener" href="https://wa.me/<?= h($dg) ?>?text=<?= rawurlencode($txM) ?>">Reenviar por WhatsApp</a><?php endif; ?>
         <form method="post" style="display:inline"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_cerrar"><input type="hidden" name="ficha" value="<?= (int)$f['id'] ?>"><input type="hidden" name="cerrar" value="<?= empty($f['cerrada_en']) ? 1 : 0 ?>"><button class="btn btn-outline-dark" type="submit"><?= empty($f['cerrada_en']) ? '✔ Cerrar mesa' : 'Reabrir mesa' ?></button></form>
         <form method="post" style="display:inline" onsubmit="return confirm('Se crea una mesa nueva para este consultante y la actual se cierra (queda guardada). ¿Continuar?')"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_nueva"><input type="hidden" name="ficha" value="<?= (int)$f['id'] ?>"><button class="btn btn-outline-dark" type="submit">＋ Nueva mesa</button></form>
@@ -587,6 +599,21 @@ document.getElementById('f-envio').addEventListener('submit', function (e) {
       prev = l.length; pintar(l);
     }).catch(function () {});
   }
+  // Confirmación de ingreso: avisa (una vez) cuando un consultante admitido entra a su mesa
+  var vistos = null, bi = document.getElementById('banner-ingreso');
+  function sondearIngresos() {
+    fetch('/portal-terapeuta.php?ingresos=1', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (l) {
+      var ids = {}; l.forEach(function (w) { ids[w.mesa_id] = 1; });
+      if (vistos !== null) l.forEach(function (w) {
+        if (vistos[w.mesa_id]) return; beep();
+        var d = document.createElement('div'); d.className = 'card'; d.style.cssText = 'border:2px solid #2a9d5b;background:#eaf8f0;display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:8px';
+        d.innerHTML = '<div><span style="font-size:1.4rem">✅</span> <strong>' + esc(w.nombre) + '</strong> ingresó a su mesa a las ' + esc(w.hora) + '.</div><div><a class="btn btn-primary" href="/mesa-sistemica.php?id=' + w.mesa_id + '">Abrir su mesa</a> <button type="button" class="btn btn-outline-dark">Entendido</button></div>';
+        d.querySelector('button').addEventListener('click', function () { d.remove(); }); bi.appendChild(d);
+      });
+      vistos = ids;
+    }).catch(function () {});
+  }
+  sondearIngresos(); setInterval(sondearIngresos, 5000);
   prev = ban.children.length; setInterval(sondear, 5000);
 })();
 </script>

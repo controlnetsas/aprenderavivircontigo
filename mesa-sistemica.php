@@ -78,6 +78,8 @@ try { $pdo->exec("CREATE TABLE IF NOT EXISTS mesa_vista (mesa_id INT NOT NULL PR
 try { $pdo->exec("CREATE TABLE IF NOT EXISTS mesa_vistas (mesa_id INT NOT NULL PRIMARY KEY, visto_en DATETIME NULL) CHARACTER SET utf8mb4"); } catch (Throwable $e) {}
 
 try { $pdo->exec("ALTER TABLE mesa_sala ADD COLUMN vence_en DATETIME NULL"); } catch (Throwable $e) { /* ya existe */ }
+// Confirmación de ingreso: hora en que el consultante entró a la mesa tras ser admitido
+try { $pdo->exec("ALTER TABLE mesa_sala ADD COLUMN ingreso_en DATETIME NULL"); } catch (Throwable $e) { /* ya existe */ }
 // Mesa cerrada: guardada para revisarla después; el consultante la ve pero no la mueve
 try { $pdo->exec("ALTER TABLE constelaciones ADD COLUMN cerrada_en DATETIME NULL"); } catch (Throwable $e) { /* ya existe */ }
 define('MESA_HORAS_SESION', 3); // vigencia de la mesa después de que el terapeuta admite al consultante
@@ -101,10 +103,10 @@ function mesaSala($pdo, $fila, $dd, $esTerapeuta) {
     if (!$r) { $pdo->prepare("INSERT INTO mesa_sala (mesa_id, estado, ultimo_latido, solicitud_en) VALUES (?, 'esperando', NOW(), NOW())")->execute([$mid]); $r = ['estado' => 'esperando']; }
     else {
       $est = $r['estado'];
-      if ($vencida) { $est = 'esperando'; $pdo->prepare("UPDATE mesa_sala SET estado = 'esperando', solicitud_en = NOW(), vence_en = NULL WHERE mesa_id = ?")->execute([$mid]); }
-      elseif ($est === 'admitido' && $ahora - $lat > 120) { $est = 'esperando'; $pdo->prepare("UPDATE mesa_sala SET estado = 'esperando', solicitud_en = NOW() WHERE mesa_id = ?")->execute([$mid]); }
+      if ($vencida) { $est = 'esperando'; $pdo->prepare("UPDATE mesa_sala SET estado = 'esperando', solicitud_en = NOW(), vence_en = NULL, ingreso_en = NULL WHERE mesa_id = ?")->execute([$mid]); }
+      elseif ($est === 'admitido' && $ahora - $lat > 120) { $est = 'esperando'; $pdo->prepare("UPDATE mesa_sala SET estado = 'esperando', solicitud_en = NOW(), ingreso_en = NULL WHERE mesa_id = ?")->execute([$mid]); }
       elseif ($est === 'esperando' && $ahora - $lat > 60) { $pdo->prepare("UPDATE mesa_sala SET solicitud_en = NOW() WHERE mesa_id = ?")->execute([$mid]); }
-      $pdo->prepare("UPDATE mesa_sala SET ultimo_latido = NOW() WHERE mesa_id = ?")->execute([$mid]);
+      $pdo->prepare("UPDATE mesa_sala SET ultimo_latido = NOW()" . ($est === 'admitido' ? ", ingreso_en = COALESCE(ingreso_en, NOW())" : "") . " WHERE mesa_id = ?")->execute([$mid]);
       $r['estado'] = $est; $lat = $ahora;
     }
   }
