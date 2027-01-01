@@ -555,7 +555,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
         <label class="solo-ter">Hacia dónde mira</label><div class="m-giro solo-ter"><button type="button" id="g-izq" aria-label="Girar a la izquierda">↺ 15°</button><input type="range" id="g-rot" min="0" max="359" aria-label="Orientación"><button type="button" id="g-der" aria-label="Girar a la derecha">↻ 15°</button></div>
         <label for="g-mirar" class="solo-ter">Mirar hacia…</label><select id="g-mirar" class="solo-ter"></select>
         <p class="m-mut solo-ter" id="m-dist"></p>
-        <button type="button" class="m-peligro" id="m-quitar">Quitar esta figura</button></div></div>
+        <button type="button" class="m-peligro" id="m-quitar">Quitar esta figura <small>(Supr)</small></button></div></div>
     <div class="m-bloque"><h2>3. Frases para decir</h2><div id="m-frases"><p class="m-mut">Selecciona una figura. Si está mirando a otra, verás frases que le puede decir.</p></div></div>
     <div class="m-bloque" id="m-video"><h3>Videollamada</h3>
       <div id="m-fila-meet" class="solo-ter"><p class="m-mut">Crea la reunión en Google Meet, copia el enlace y pégalo aquí. Quien abra esta mesa verá el botón para unirse.</p>
@@ -1331,6 +1331,18 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       });
       gal.appendChild(b); sc.remove(h);
     });
+    if (CFG.esTerapeuta) {   // símbolos del sistema: solo en la galería del terapeuta; al tocar uno se agrega a la mesa
+      gal.appendChild(el('h4', '', '✦ Símbolos'));
+      Object.keys(ROLES).filter(function (k) { return ROLES[k].sim; }).forEach(function (k) {
+        var h = mkSimbolo(ROLES[k].sim, ROLES[k]), t = h.userData.tope; sc.add(h);
+        var d = Math.max(t * 1.5, 1.6) / (2 * Math.tan(15 * Math.PI / 180)) * 1.25;
+        cam.position.set(d * 0.38, t * 0.55, d); cam.lookAt(0, t * 0.46, 0); r.render(sc, cam);
+        var b = el('button'); b.type = 'button'; b.dataset.sim = k; b.title = ROLES[k].et + ' (solo tú lo ves)';
+        var im = el('img'); im.alt = ROLES[k].et; im.src = r.domElement.toDataURL('image/png'); b.appendChild(im); b.appendChild(document.createTextNode(ROLES[k].et));
+        b.addEventListener('click', function () { if (!esT()) { mensaje('En la vista previa no se agregan figuras.', true); return; } paso(); agregar(k); });
+        gal.appendChild(b); sc.remove(h);
+      });
+    }
     r.dispose(); if (r.forceContextLoss) r.forceContextLoss();
   }
 
@@ -1564,6 +1576,11 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     $('g-igualar').addEventListener('click', function () { paso(); state.figuras.forEach(function (f) { f.tam = 1; aplicarForma(f); }); marcar(); panelSel(); mensaje('Todas las figuras quedaron del mismo tamaño.'); });
     $('v-deshacer').addEventListener('click', deshacer); $('v-rehacer').addEventListener('click', rehacer); $('p-des').addEventListener('click', deshacer); $('p-reh').addEventListener('click', rehacer);
     ['p-des', 'p-reh'].forEach(function (i) { $(i).addEventListener('pointerdown', function (e) { e.stopPropagation(); }); });
+    // Tecla Supr: solo el terapeuta elimina la figura seleccionada
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Delete' || !CFG.esTerapeuta || !esT() || state.sel == null || oculto() || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) return;
+      e.preventDefault(); var f = porId(state.sel); var nom = f ? (f.nombre || ROLES[f.rol].et) : ''; quitar(state.sel); mensaje('Figura eliminada' + (nom ? ': ' + nom : '') + '.');
+    });
     document.addEventListener('keydown', function (e) {
       if (!(e.ctrlKey || e.metaKey) || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) return;
       var k = (e.key || '').toLowerCase(); if (k === 'z' && !e.shiftKey) { e.preventDefault(); deshacer(); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); rehacer(); }
