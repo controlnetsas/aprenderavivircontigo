@@ -48,6 +48,8 @@ $USOS = [1 => 'Una persona', 5 => 'Hasta 5 personas', 20 => 'Hasta 20 personas']
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   verificaCsrf();
   $accion = $_POST['accion'] ?? '';
+  // Las acciones de consultantes pueden pedir volver al buscador (solo rutas internas de consultantes.php)
+  $volver = preg_match('~^/consultantes\.php(\?[A-Za-z0-9=&_%.\-]{0,80})?$~', (string)($_POST['volver'] ?? '')) ? (string)$_POST['volver'] : '/portal-terapeuta.php';
 
   if ($accion === 'crear') {
     $nom = trim($_POST['nombre'] ?? ''); $mail = trim($_POST['correo'] ?? ''); $cel = trim($_POST['celular'] ?? '');
@@ -182,9 +184,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   } elseif ($accion === 'mesa_nueva') {
     // Mesa nueva para el mismo consultante: la anterior se cierra (queda guardada) para que no quede nada pendiente.
     $fid = (int)($_POST['ficha'] ?? 0);
-    $q = $pdo->prepare("SELECT f.id, f.usuario_id, f.nombre, f.sexo, f.mesa_id FROM fichas_mesa f WHERE f.id = ?"); $q->execute([$fid]); $fr = $q->fetch(PDO::FETCH_ASSOC);
+    $q = $pdo->prepare("SELECT f.id, f.usuario_id, f.nombre, f.sexo, f.mesa_id, u.email FROM fichas_mesa f JOIN usuarios u ON u.id = f.usuario_id WHERE f.id = ?"); $q->execute([$fid]); $fr = $q->fetch(PDO::FETCH_ASSOC);
+    // El terapeuta debe confirmar/ingresar todos los datos del consultante antes de crear la mesa nueva
+    $dn = trim(preg_replace('/\s+/', ' ', (string)($_POST['nombre'] ?? ''))); $de = (int)($_POST['edad'] ?? 0); $ds = (string)($_POST['sexo'] ?? ''); $dt = trim((string)($_POST['tema'] ?? ''));
+    $dm = mb_strtolower(trim((string)($_POST['correo'] ?? ''))); $dc = preg_replace('/[^0-9+]/', '', (string)($_POST['celular'] ?? ''));
+    $falta = [];
+    if (count(array_filter(explode(' ', $dn))) < 2) $falta[] = 'nombre completo';
+    if ($de < 1 || $de > 120) $falta[] = 'edad';
+    if (!in_array($ds, ['mujer', 'hombre', 'otro'], true)) $falta[] = 'sexo';
+    if (mb_strlen($dt) < 3) $falta[] = 'tema a consultar';
+    if (!filter_var($dm, FILTER_VALIDATE_EMAIL)) $falta[] = 'correo electrónico';
+    if (strlen(preg_replace('/\D/', '', $dc)) < 10) $falta[] = 'celular';
     if (!$fr) { $_SESSION['flash'] = ['err', 'No encontré a ese consultante.']; }
+    elseif ($falta) { $_SESSION['flash'] = ['err', 'Para crear la mesa nueva completa los datos del consultante: ' . implode(', ', $falta) . '.']; }
+    elseif (mb_strtolower((string)$fr['email']) !== $dm) { $_SESSION['flash'] = ['err', 'El correo no coincide con la cuenta de este consultante. Es el correo con el que entra; no se cambia desde aquí.']; }
     else {
+      $fr['nombre'] = mb_substr($dn, 0, 150); $fr['sexo'] = $ds;
+      $pdo->prepare("UPDATE fichas_mesa SET nombre = ?, edad = ?, sexo = ?, tema_consulta = ? WHERE id = ?")->execute([$fr['nombre'], $de, $ds, mb_substr($dt, 0, 600), $fid]);
+      $pdo->prepare("UPDATE usuarios SET telefono = ? WHERE id = ?")->execute([mb_substr($dc, 0, 30), (int)$fr['usuario_id']]);
       $prev = null; $salaPrev = null;
       if ($fr['mesa_id']) { $qp = $pdo->prepare("SELECT datos FROM constelaciones WHERE id = ?"); $qp->execute([$fr['mesa_id']]); $prev = json_decode((string)$qp->fetchColumn(), true) ?: []; $salaPrev = array_key_exists('sala', $prev) ? $prev['sala'] : null;
         $pdo->prepare("UPDATE constelaciones SET cerrada_en = COALESCE(cerrada_en, NOW()) WHERE id = ?")->execute([$fr['mesa_id']]); }
@@ -214,7 +231,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         . '<p style="font-size:13px;color:#6b6480">Es un ejercicio complementario y no reemplaza un acompañamiento terapéutico.</p>');
       $_SESSION['flash'] = $ok ? ['ok', 'Enlace reenviado por correo a ' . $fr['email'] . '.'] : ['err', 'No se pudo enviar el correo. Usa el botón de WhatsApp.'];
     }
-    header('Location: /portal-terapeuta.php'); exit;
+    header('Location: ' . $volver); exit;
   } elseif ($accion === 'reenviar_invitacion') {
     // Reenvía por correo la invitación (evaluación o mesa) a quien aún no se registra
     $tipo = $_POST['tipo'] === 'mesa' ? 'mesa' : 'eval'; $idE = (int)($_POST['id'] ?? 0);
@@ -281,8 +298,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $pdo->prepare("UPDATE enlaces_evaluacion SET activo = 1, expira_en = ? WHERE id = ? AND usos < usos_max")
         ->execute([ahoraBogota('+3 days'), (int)($_POST['id'] ?? 0)]);
     $_SESSION['flash'] = ['ok', 'Enlace reactivado por 3 días más.'];
+  } elseif ($accion === 'consultante_editar') {
+    // Edita los datos de un consultante desde el buscador (el correo no se cambia: es su acceso)
+    $uid = (int)($_POST['uid'] ?? 0);
+    $dn = trim(preg_replace('/\s+/', ' ', (string)($_POST['nombre'] ?? ''))); $de = (int)($_POST['edad'] ?? 0); $ds = (string)($_POST['sexo'] ?? ''); $dt = trim((string)($_POST['tema'] ?? '')); $dc = preg_replace('/[^0-9+]/', '', (string)($_POST['celular'] ?? ''));
+    $falta = [];
+    if (count(array_filter(explode(' ', $dn))) < 2) $falta[] = 'nombre completo';
+    if ($de && ($de < 1 || $de > 120)) $falta[] = 'edad';
+    if ($ds !== '' && !in_array($ds, ['mujer', 'hombre', 'otro'], true)) $falta[] = 'sexo';
+    if ($dc !== '' && strlen(preg_replace('/\D/', '', $dc)) < 10) $falta[] = 'celular (10 dígitos)';
+    $qu = $pdo->prepare("SELECT id, rol FROM usuarios WHERE id = ?"); $qu->execute([$uid]); $uu = $qu->fetch(PDO::FETCH_ASSOC);
+    if (!$uu) { $_SESSION['flash'] = ['err', 'No encontré a ese usuario.']; }
+    elseif ($falta) { $_SESSION['flash'] = ['err', 'Revisa: ' . implode(', ', $falta) . '.']; }
+    else {
+      $pdo->prepare("UPDATE usuarios SET nombre = ?, telefono = ? WHERE id = ?")->execute([mb_substr($dn, 0, 150), mb_substr($dc, 0, 30), $uid]);
+      $qf = $pdo->prepare("SELECT id FROM fichas_mesa WHERE usuario_id = ? ORDER BY id DESC LIMIT 1"); $qf->execute([$uid]); $fidf = (int)$qf->fetchColumn();
+      if ($fidf) $pdo->prepare("UPDATE fichas_mesa SET nombre = ?, edad = ?, sexo = ?, tema_consulta = ? WHERE id = ?")->execute([mb_substr($dn, 0, 150), $de ?: null, $ds ?: null, mb_substr($dt, 0, 600), $fidf]);
+      $_SESSION['flash'] = ['ok', 'Datos actualizados.'];
+    }
   }
-  header('Location: /portal-terapeuta.php'); exit;
+  header('Location: ' . $volver); exit;
 }
 $flash = $_SESSION['flash'] ?? null; $nuevo = $_SESSION['flash_nuevo'] ?? null; $nuevoMesa = $_SESSION['flash_mesa'] ?? null; $nuevoEnvio = $_SESSION['flash_envio'] ?? null;
 unset($_SESSION['flash'], $_SESSION['flash_nuevo'], $_SESSION['flash_mesa'], $_SESSION['flash_envio']);
@@ -339,7 +374,7 @@ paginaInicio('Portal del terapeuta');
 <div class="tp-hero">
   <h1>Portal del terapeuta</h1>
   <p>Hola, <?= h(primerNombre($terapeuta['nombre'])) ?>. Aquí envías evaluaciones y revisas lo que llega.
-     <a href="/cambiar-clave.php">Cambiar contraseña</a> · <a href="/membresia.php">Mi cuenta</a> · <a href="/mesa-sistemica.php">Mesa sistémica 3D</a> · <a href="/usuarios-admin.php">Usuarios registrados</a></p>
+     <a href="/cambiar-clave.php">Cambiar contraseña</a> · <a href="/membresia.php">Mi cuenta</a> · <a href="/mesa-sistemica.php">Mesa sistémica 3D</a> · <a href="/consultantes.php">Consultantes</a> · <a href="/usuarios-admin.php">Usuarios registrados</a></p>
 </div>
 
 <?php
@@ -489,10 +524,11 @@ if ($mesasNuevas): ?>
   </table></div>
   <?php endif; ?>
   <?php if ($fichasMesa): ?>
-  <h3 style="margin:22px 0 6px">Consultantes de la mesa</h3>
+  <h3 style="margin:22px 0 6px">Consultantes de la mesa <span class="mut" style="font-weight:400;font-size:.85rem">· los 5 más recientes</span></h3>
+  <form method="get" action="/consultantes.php" class="no-imprimir" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><input class="campo" type="search" name="q" placeholder="Buscar por nombre, correo o celular" style="flex:1;min-width:220px"><button class="btn btn-primary" type="submit">Buscar</button><a class="btn btn-outline-dark" href="/consultantes.php">Ver todos (<?= count($fichasMesa) ?>)</a></form>
   <div style="overflow-x:auto"><table class="tabla" style="min-width:560px">
     <tr><th>Persona</th><th>Edad · sexo</th><th>Tema a consultar</th><th></th></tr>
-    <?php foreach ($fichasMesa as $f): ?>
+    <?php foreach (array_slice($fichasMesa, 0, 5) as $f): ?>
     <tr>
       <td><strong><?= h($f['nombre']) ?></strong><br><span class="mut"><?= h($f['email']) ?> · <?= h($f['telefono']) ?></span><br><?php if ((int)$f['email_verificado'] === 1): ?><span class="est e-activo">✔ Registrado · correo confirmado</span><?php else: ?><span class="est" style="background:#fff3cf;color:#8a6200">⏳ Registrado · correo sin confirmar</span><?php endif; ?></td>
       <td class="mut"><?= (int)$f['edad'] ?: '—' ?> · <?= h(['mujer' => 'Mujer', 'hombre' => 'Hombre', 'otro' => 'Otro'][$f['sexo']] ?? '—') ?></td>
@@ -507,7 +543,18 @@ if ($mesasNuevas): ?>
         <?php $ing = $ingresoMesa[(int)$f['mesa_id']] ?? 0; if ($ing): ?><span class="est e-activo" title="Confirmación de ingreso">✅ Ingresó a la mesa a las <?= date('H:i', $ing) ?><?= $sf === 'admitido' ? ' · ● ahora en la mesa' : ' · ya salió' ?></span><?php elseif ($sf === 'admitido'): ?><span class="est e-activo">● En la mesa</span><?php endif; ?>
         <?php if ($dg || !$ver): ?><a class="btn btn-outline-dark" target="_blank" rel="noopener" href="https://wa.me/<?= h($dg) ?>?text=<?= rawurlencode($txM) ?>">Reenviar por WhatsApp</a><?php endif; ?>
         <form method="post" style="display:inline"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_cerrar"><input type="hidden" name="ficha" value="<?= (int)$f['id'] ?>"><input type="hidden" name="cerrar" value="<?= empty($f['cerrada_en']) ? 1 : 0 ?>"><button class="btn btn-outline-dark" type="submit"><?= empty($f['cerrada_en']) ? '✔ Cerrar mesa' : 'Reabrir mesa' ?></button></form>
-        <form method="post" style="display:inline" onsubmit="return confirm('Se crea una mesa nueva para este consultante y la actual se cierra (queda guardada). ¿Continuar?')"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_nueva"><input type="hidden" name="ficha" value="<?= (int)$f['id'] ?>"><button class="btn btn-outline-dark" type="submit">＋ Nueva mesa</button></form>
+        <details style="display:inline-block;vertical-align:top"><summary class="btn btn-outline-dark" style="cursor:pointer;list-style:none">＋ Nueva mesa</summary>
+          <form method="post" style="margin-top:8px;padding:10px;border:1px solid #e0d6bf;border-radius:10px;background:#fffaf0;max-width:360px;text-align:left" onsubmit="return confirm('Se crea una mesa nueva para este consultante y la actual se cierra (queda guardada). ¿Continuar?')">
+            <input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_nueva"><input type="hidden" name="ficha" value="<?= (int)$f['id'] ?>">
+            <p class="mut" style="margin:0 0 6px"><b>Datos del consultante</b> (todos obligatorios)</p>
+            <label class="etq">Nombre completo</label><input class="campo" name="nombre" required maxlength="150" value="<?= h($f['nombre']) ?>">
+            <label class="etq">Edad</label><input class="campo" name="edad" type="number" min="1" max="120" required value="<?= h($f['edad'] ?? '') ?>">
+            <label class="etq">Sexo</label><select class="campo" name="sexo" required><option value="">Selecciona…</option><?php foreach (['mujer' => 'Mujer', 'hombre' => 'Hombre', 'otro' => 'Otro'] as $k => $v): ?><option value="<?= $k ?>"<?= ($f['sexo'] ?? '') === $k ? ' selected' : '' ?>><?= $v ?></option><?php endforeach; ?></select>
+            <label class="etq">Tema a consultar (de esta mesa)</label><textarea class="campo" name="tema" rows="2" required maxlength="600"><?= h($f['tema_consulta'] ?? '') ?></textarea>
+            <label class="etq">Correo electrónico</label><input class="campo" name="correo" type="email" required maxlength="120" value="<?= h($f['email'] ?? '') ?>">
+            <label class="etq">Celular</label><input class="campo" name="celular" type="tel" required maxlength="30" value="<?= h($f['telefono'] ?? '') ?>">
+            <button class="btn btn-primary" type="submit" style="margin-top:8px">Crear mesa nueva</button>
+          </form></details>
         <form method="post" style="display:inline"><input type="hidden" name="csrf" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="accion" value="mesa_reenviar"><input type="hidden" name="ficha" value="<?= (int)$f['id'] ?>"><button class="btn btn-outline-dark" type="submit"><?= $ver ? 'Reenviar enlace por correo' : 'Reenviar confirmación de correo' ?></button></form>
       <?php endif; ?></td>
     </tr>
