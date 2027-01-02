@@ -5,6 +5,7 @@ require_once __DIR__ . '/sesion.php';
 require_once __DIR__ . '/camino-nucleo.php';
 require_once __DIR__ . '/enlaces-evaluacion.php';
 require_once __DIR__ . '/mesa-enlaces.php';
+require_once __DIR__ . '/guia-sistemica.php';
 
 if (empty($_SESSION['usuario_id'])) { header('Location: /login.html?next=' . urlencode('/consultantes.php')); exit; }
 $terapeuta = usuarioActual();
@@ -196,7 +197,10 @@ if ($uid) {
   $st = $pdo->prepare("SELECT u.id, u.nombre, u.email, u.telefono, u.email_verificado, u.token_verificacion, u.estado_membresia, u.rol FROM usuarios u WHERE u.id = ?"); $st->execute([$uid]); $u = $st->fetch(PDO::FETCH_ASSOC);
   if (!$u) { echo '<div class="card"><p>No encontré a ese usuario.</p></div>'; paginaFin(); exit; }
   $sf = $pdo->prepare("SELECT * FROM fichas_mesa WHERE usuario_id = ? ORDER BY id DESC LIMIT 1"); $sf->execute([$uid]); $f = $sf->fetch(PDO::FETCH_ASSOC) ?: [];
-  $sm = $pdo->prepare("SELECT id, titulo, tema, actualizado_en, cerrada_en FROM constelaciones WHERE usuario_id = ? ORDER BY id DESC LIMIT 50"); $sm->execute([$uid]); $mesas = $sm->fetchAll(PDO::FETCH_ASSOC);
+  $sm = $pdo->prepare("SELECT id, titulo, tema, datos, actualizado_en, cerrada_en FROM constelaciones WHERE usuario_id = ? ORDER BY id DESC LIMIT 50"); $sm->execute([$uid]); $mesas = $sm->fetchAll(PDO::FETCH_ASSOC);
+  $tests = []; $evId = 0; $catT = testsCatalogo();
+  try { $qt = $pdo->prepare("SELECT test, resumen, creado_en FROM resultados_tests WHERE usuario_id = ? ORDER BY id DESC LIMIT 30"); $qt->execute([$uid]); $tests = $qt->fetchAll(PDO::FETCH_ASSOC); } catch (Throwable $e) {}
+  try { $qe = $pdo->prepare("SELECT id FROM evaluaciones WHERE usuario_id = ? ORDER BY id DESC LIMIT 1"); $qe->execute([$uid]); $evId = (int)$qe->fetchColumn(); } catch (Throwable $e) {}
   $ver = (int)$u['email_verificado'] === 1;
   $dg = preg_replace('/\D+/', '', (string)$u['telefono']); if (strlen($dg) === 10 && $dg[0] === '3') $dg = '57' . $dg;
   $volver = '/consultantes.php?' . http_build_query(array_filter(['u' => $uid, 'q' => $q, 'f' => $filtro]));
@@ -241,6 +245,23 @@ if ($uid) {
        . (!empty($m['cerrada_en']) ? '<span class="est" style="background:#efeaf8;color:#2c2344">🔒 Cerrada</span>' : '<span class="est e-activo">Abierta</span>') . ($actual ? ' <span class="chip">Mesa actual</span>' : '')
        . ' <a class="btn btn-outline-dark" href="/mesa-sistemica.php?id=' . (int)$m['id'] . '">Abrir</a> <a class="btn btn-outline-dark" target="_blank" href="/mesa-informe.php?id=' . (int)$m['id'] . '">Informe</a></div></div>';
   }
+  // Tests guardados
+  echo '<h3>Tests guardados (' . count($tests) . ')</h3>';
+  if (!$tests) echo '<p class="mut">Aún no ha guardado tests.</p>';
+  else { echo '<ul style="padding-left:18px">'; foreach ($tests as $t) echo '<li><strong>' . h($catT[$t['test']]['nombre'] ?? $t['test']) . '</strong> <span class="mut">· ' . h(substr((string)$t['creado_en'], 0, 10)) . '</span>' . ($t['resumen'] ? '<br><span class="mut">' . h(mb_strimwidth((string)$t['resumen'], 0, 220, '…')) . '</span>' : '') . '</li>'; echo '</ul>'; }
+  if ($evId) echo '<p><a class="btn btn-outline-dark" href="/consultante.php?id=' . $evId . '">Evaluación completa</a> <a class="btn btn-outline-dark" href="/informe-integral.php?id=' . $evId . '">Informe integral</a></p>';
+  // Recomendaciones y ejercicios sugeridos en los ejercicios sistémicos (una por mesa guardada)
+  echo '<h3>Recomendaciones y ejercicios de las mesas</h3>';
+  $hayRec = false;
+  foreach ($mesas as $m) {
+    $dm = json_decode((string)($m['datos'] ?? ''), true) ?: []; $fgs = is_array($dm['figuras'] ?? null) ? $dm['figuras'] : [];
+    if (count($fgs) < 2) continue;
+    $hayRec = true;
+    $g = guiaSistemica($fgs, (string)($f['tema_consulta'] ?? ''), ['consultante' => true]);
+    echo '<details style="border:1px solid #eadfc9;border-radius:12px;padding:8px 12px;margin:8px 0;background:#fff"><summary style="cursor:pointer"><strong>' . h($m['titulo']) . '</strong> <span class="mut">· ' . h(substr((string)$m['actualizado_en'], 0, 10)) . ' · ' . count($g['hallazgos']) . ' pistas</span></summary>'
+       . '<div style="margin-top:8px">' . guiaInformeConsultante($g) . '<p><a class="btn btn-outline-dark" target="_blank" href="/mesa-informe.php?id=' . (int)$m['id'] . '">Abrir informe completo</a></p></div></details>';
+  }
+  if (!$hayRec) echo '<p class="mut">Aún no hay mesas con figuras suficientes para generar recomendaciones.</p>';
   if ($f) {
     $mAct = null; foreach ($mesas as $m) if ((int)$m['id'] === (int)$f['mesa_id']) $mAct = $m;
     echo '<div class="cn-acc" style="margin-top:10px">';
