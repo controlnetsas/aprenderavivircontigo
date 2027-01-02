@@ -4,6 +4,7 @@
 // Dueño: cada persona ve las suyas; el terapeuta (administrador) puede abrir y ajustar todas.
 require_once __DIR__ . '/sesion.php';
 require_once __DIR__ . '/camino-nucleo.php';
+require_once __DIR__ . '/guia-sistemica.php';
 
 if (empty($_SESSION['usuario_id'])) {
   if (isset($_GET['api'])) { requiereLoginApi(); }
@@ -223,6 +224,12 @@ if (isset($_GET['api'])) {
     if (!mesaPuede($m, $usuario, $esTerapeuta)) mesaJson(['error' => 'No encontrada'], 404);
     $pdo->prepare("UPDATE mesa_sala SET estado = 'esperando', solicitud_en = NOW(), ultimo_latido = NOW() WHERE mesa_id = ? AND estado = 'rechazado'")->execute([$m['id']]);
     mesaJson(['ok' => true]);
+  }
+  if ($api === 'guia') {
+    if (!$esTerapeuta) mesaJson(['error' => 'Solo el terapeuta'], 403);
+    $g = guiaSistemica(is_array($in['figuras'] ?? null) ? array_slice($in['figuras'], 0, 60) : [], mb_substr((string)($in['tema'] ?? ''), 0, 600), ['sel' => (int)($in['sel'] ?? 0)]);
+    $g['hallazgos'] = array_slice($g['hallazgos'], 0, 14);
+    mesaJson($g);
   }
   if ($api === 'vista_set') {
     if (!$esTerapeuta) mesaJson(['error' => 'Solo el terapeuta'], 403);
@@ -472,7 +479,7 @@ body.vista-con .m-modal-b button.pri{background:#C2607D;border-color:#C2607D;col
 .m-peligro{margin-top:12px;background:#fff;border:1.5px solid #c0485a;color:#c0485a;border-radius:20px;padding:7px 14px;font-size:13px;cursor:pointer}
 .m-acciones{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 .m-msg{min-height:22px;font-size:14px;margin:10px 0 0}.m-msg.ok{color:#2e7d4a}.m-msg.err{color:#c0485a}
-.m-frase{background:#fdf6e4;border-left:4px solid var(--oro);border-radius:10px;padding:9px 12px;margin:8px 0;font-style:italic;font-size:15px}
+.m-gfase{background:#211A33;color:#fdf9f2;border-radius:12px;padding:9px 12px;font-size:13px;margin-bottom:8px}.m-gfase b{color:#F5C343}.m-gh{border-left:4px solid #C2607D;background:#fff6f8;border-radius:10px;padding:8px 10px;margin:7px 0;font-size:14px}.m-gh.p3{border-color:#E0A92E;background:#fff6d9}.m-gh.pos{border-color:#5aa469;background:#f0f8f1}.m-gh small{display:block;color:#5b5470;margin-top:3px}.m-gh .fr{font-style:italic;color:#211A33}.m-gpie{font-size:12px;color:#6b6480;margin-top:8px}.m-frase{background:#fdf6e4;border-left:4px solid var(--oro);border-radius:10px;padding:9px 12px;margin:8px 0;font-style:italic;font-size:15px}
 .m-frases-t{font-size:14px;margin:0 0 6px}
 .m-gal{position:absolute;left:8px;top:8px;bottom:8px;width:96px;overflow-y:auto;background:rgba(255,255,255,.9);border:1px solid var(--borde);border-radius:14px;padding:6px;display:flex;flex-direction:column;gap:6px;z-index:5}
 .m-gal h4{margin:2px 0 0;font:600 11px Poppins,Arial,sans-serif;text-align:center;color:var(--mut)}
@@ -590,6 +597,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
         <label for="g-mirar" class="solo-ter">Mirar hacia…</label><select id="g-mirar" class="solo-ter"></select>
         <p class="m-mut solo-ter" id="m-dist"></p>
         <button type="button" class="m-peligro" id="m-quitar">Quitar esta figura <small>(Supr)</small></button></div></div>
+    <div class="m-bloque solo-ter" id="m-guia"><h2>🧭 Guía sistémica <span class="m-mut" style="font-weight:400;font-size:13px">(solo tú)</span></h2><div id="m-guia-c"><p class="m-mut">Coloca figuras y anota lo que sienten: aquí verás pistas breves para identificar el conflicto.</p></div></div>
     <div class="m-bloque"><h2>3. Frases para decir</h2><div id="m-frases"><p class="m-mut">Selecciona una figura. Si está mirando a otra, verás frases que le puede decir.</p></div></div>
     <div class="m-bloque" id="m-video"><h3>Videollamada</h3>
       <div id="m-fila-meet" class="solo-ter"><p class="m-mut">Crea la reunión en Google Meet, copia el enlace y pégalo aquí. Quien abra esta mesa verá el botón para unirse.</p>
@@ -601,7 +609,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     <div class="m-bloque solo-con m-guia"><b>Cómo usar tu mesa</b><ol><li>Tu terapeuta te avisará cuando puedas elegir el personaje de cada representante.</li><li>Elígelo a la izquierda y aparecerá en la mesa.</li><li>Luego arrástralo (o usa las flechas) al lugar donde lo sientes. Si quieres, puedes cambiarle el personaje tocando otro.</li><li>Tu mesa se guarda sola: tu terapeuta la ve en vivo.</li></ol></div>
     <div class="m-bloque solo-con" id="m-elec"><h2>Mis representantes</h2><p class="m-mut" id="cs-vacio">Tu terapeuta irá creando tus representantes uno por uno. Te avisaremos aquí cuando sea el momento de elegir un personaje.</p><div id="m-elec-lista"></div></div></div>
     <div class="m-bloque"><label for="m-notas">Notas de la mesa</label><textarea id="m-notas" rows="3" maxlength="2000" placeholder="Lo que sentiste o notaste al ver la mesa"></textarea></div>
-    <div class="m-acciones"><button type="button" class="m-btn solo-ter" id="m-guardar">Guardar mesa</button><button type="button" class="m-btn m-sec" id="m-imagen">Descargar imagen</button><button type="button" class="m-btn m-sec solo-ter" id="m-diagrama">Descargar diagrama</button><button type="button" class="m-btn m-sec solo-ter" id="m-cerrar">✔ Cerrar mesa</button><button type="button" class="m-btn m-sec solo-ter" id="m-nueva">＋ Nueva mesa</button><button type="button" class="m-btn m-sec solo-ter" id="m-borrar" hidden>Borrar mesa</button></div>
+    <div class="m-acciones"><button type="button" class="m-btn solo-ter" id="m-guardar">Guardar mesa</button><button type="button" class="m-btn m-sec" id="m-imagen">Descargar imagen</button><button type="button" class="m-btn m-sec" id="m-informe" hidden>📄 Informe y frases sanadoras</button><button type="button" class="m-btn m-sec solo-ter" id="m-diagrama">Descargar diagrama</button><button type="button" class="m-btn m-sec solo-ter" id="m-cerrar">✔ Cerrar mesa</button><button type="button" class="m-btn m-sec solo-ter" id="m-nueva">＋ Nueva mesa</button><button type="button" class="m-btn m-sec solo-ter" id="m-borrar" hidden>Borrar mesa</button></div>
     <p id="m-msg" class="m-msg" role="status"></p>
     <p class="m-aviso">Ejercicio complementario. Las frases son apoyo para reflexionar y no sustituyen un acompañamiento terapéutico.</p>
   </aside>
@@ -1245,7 +1253,32 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     });
     return mejor;
   }
+  // ---------- guía sistémica (solo terapeuta; criterios de Colodrón / Hellinger en guia-sistemica.php) ----------
+  var guiaT = null, guiaVer = 0;
+  function pedirGuia() {
+    if (!CFG.esTerapeuta || !$('m-guia-c')) return;
+    clearTimeout(guiaT); guiaT = setTimeout(function () {
+      var fs = state.figuras.map(function (f) { return { id: f.id, rol: f.rol, nombre: f.nombre || '', x: f.x, z: f.z, rot: f.rot, desc: f.desc || '' }; });
+      var v = ++guiaVer;
+      api('guia', { cuerpo: { figuras: fs, tema: state.tema || '', sel: state.sel || 0 } }).then(function (g) { if (v === guiaVer) pintarGuia(g); }).catch(function () {});
+    }, 700);
+  }
+  function pintarGuia(g) {
+    var c = $('m-guia-c'); c.textContent = '';
+    var fs = el('div', 'm-gfase'); var b = el('b', null, 'Fase ' + g.fase.n + '/5 · ' + g.fase.titulo + '. '); fs.appendChild(b); fs.appendChild(document.createTextNode(g.fase.tip)); c.appendChild(fs);
+    if (g.faltan && g.faltan.length) c.appendChild(el('p', 'm-mut', 'Temas de consulta sin figura en la mesa: ' + g.faltan.join(', ') + '.'));
+    if (!g.hallazgos.length) c.appendChild(el('p', 'm-mut', 'Aún no hay pistas. Ubica a «Yo» y a las personas clave, y escribe qué expresa cada figura.'));
+    g.hallazgos.slice(0, 8).forEach(function (h) {
+      var d = el('div', 'm-gh' + (h.pos ? ' pos' : h.prio >= 3 ? ' p3' : '')); d.appendChild(el('div', null, '👁 ' + h.ter));
+      if (h.preg) d.appendChild(el('small', null, '❓ ' + h.preg));
+      if (h.frases && h.frases[0]) d.appendChild(el('small', 'fr', '🗣 «' + h.frases[0][1] + '»'));
+      if (h.orden) d.appendChild(el('small', null, '🧭 ' + h.orden));
+      c.appendChild(d);
+    });
+    c.appendChild(el('p', 'm-gpie', 'Guía para tu criterio, no un diagnóstico. Propón con «me parece que…», no interpretes ni discutas; si algo no resuena, suéltalo. Al cerrar: recapitula, advierte de posibles efectos y retírate.'));
+  }
   function frases() {
+    pedirGuia();
     var cont = $('m-frases'), f = porId(state.sel); cont.textContent = '';
     if (!f) { cont.appendChild(el('p', 'm-mut', 'Selecciona una figura. Si está mirando a otra, verás frases que le puede decir.')); return; }
     if (oculto()) { cont.appendChild(el('p', 'm-mut', 'Las frases aparecen cuando tu terapeuta revele los roles de los representantes.')); return; }
@@ -1589,7 +1622,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
   var msgT;
   function mensaje(t, err) { var m = $('m-msg'); m.textContent = t; m.className = 'm-msg ' + (err ? 'err' : 'ok'); clearTimeout(msgT); if (!err) msgT = setTimeout(function () { m.textContent = ''; }, 4000); }
   var autoT = null;
-  function marcar() { state.sucio = true; if (state.vivo && state.id && !state.previa) { clearTimeout(autoT); autoT = setTimeout(function () { if (state.sucio && !arrastre) guardar(true); else if (state.sucio) autoT = setTimeout(function () { guardar(true); }, 1500); }, 2500); } }
+  function marcar() { pedirGuia(); state.sucio = true; if (state.vivo && state.id && !state.previa) { clearTimeout(autoT); autoT = setTimeout(function () { if (state.sucio && !arrastre) guardar(true); else if (state.sucio) autoT = setTimeout(function () { guardar(true); }, 1500); }, 2500); } }
   // Sincronización en vivo: trae los cambios que hizo la otra persona
   function aplicarRemoto(j) {
     var d = j.datos || {}, selPrev = state.sel; if (j.ahora) state.desfase = j.ahora - Date.now() / 1000; state.cerrada = !!j.cerrada; pintarCerrada();
@@ -1752,6 +1785,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     ['m-titulo', 'm-tema', 'm-cons', 'm-notas', 'm-notas-ter', 'm-meet'].forEach(function (i) { $(i).addEventListener('input', marcar); });
     function actualizaMeet() { var v = $('m-meet').value.trim(), ok = /^https:\/\/meet\.google\.com\//i.test(v), b = $('m-meet-unir'); b.hidden = !ok; if (ok) b.href = v; }
     $('m-meet').addEventListener('input', actualizaMeet); actualizaMeet();
+    $('m-informe').addEventListener('click', function () { if (state.id) window.open('/mesa-informe.php?id=' + state.id, '_blank'); });
     $('m-imagen').addEventListener('click', function () {
       renderer.render(scene, camera); var a = document.createElement('a');
       a.download = ($('m-titulo').value.trim() || 'mesa-sistemica').replace(/[^\w\-áéíóúñÁÉÍÓÚÑ ]+/g, '').replace(/\s+/g, '-') + '.png';
@@ -1863,6 +1897,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
           if (!pt || /^Mesa de (consultante|la persona)?$/i.test(pt) || /^Mesa de /i.test(pt) && pt.length < 40 && (j.datos.consultante || '') !== '' && pt === 'Mesa de ' + j.datos.consultante) { $('m-titulo').value = 'Mesa de ' + nr; state.sucio = true; }
           refrescarEtiquetas();
         }
+        state.tema = j.ficha ? (j.ficha.tema_consulta || '') : ''; pedirGuia();
         if (j.ficha) { var fx = $('m-ficha'); fx.hidden = false; fx.textContent = ''; var sx = { mujer: 'Mujer', hombre: 'Hombre', otro: 'Otro' };
           fx.appendChild(el('b', null, 'Datos del consultante: ')); fx.appendChild(document.createTextNode(j.ficha.nombre + ' · ' + (j.ficha.edad || '?') + ' años · ' + (sx[j.ficha.sexo] || '') + ' · Tema: ' + j.ficha.tema_consulta));
           // Figura del consultante según su sexo (el terapeuta puede cambiarla)
@@ -1876,7 +1911,7 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
             cx.appendChild(ss); fx.appendChild(cx);
           }
         }
-        $('m-borrar').hidden = false;
+        $('m-borrar').hidden = false; $('m-informe').hidden = false;
         if (CFG.esTerapeuta && j.dueno) $('m-dueno').textContent = 'Mesa de ' + j.dueno + '.';
         state.sucio = false;
       }).catch(function (e) { mensaje(e.message, true); });
