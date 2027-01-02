@@ -179,7 +179,7 @@ if (isset($_GET['api'])) {
     $verRol = $esTerapeuta || empty($dd['ciego']) || !empty($dd['revelado']);
     $q = $pdo->prepare("SELECT id, numero, rol, nombre, estado, aspecto FROM mesa_casillas WHERE mesa_id = ? ORDER BY numero, id"); $q->execute([$m['id']]);
     $l = $q->fetchAll(PDO::FETCH_ASSOC);
-    if (!$verRol) foreach ($l as $i => $c) { $l[$i]['rol'] = ''; $l[$i]['nombre'] = ''; }
+    if (!$esTerapeuta) foreach ($l as $i => $c) { $l[$i]['rol'] = ''; if (!$verRol) $l[$i]['nombre'] = ''; }
     mesaJson(['casillas' => $l, 'sala' => mesaSala($pdo, $m + ['id' => $m['id']], $dd, $esTerapeuta)]);
   }
   if ($api === 'avisos') {
@@ -1352,10 +1352,10 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
       if (casPrev) lista.forEach(function (c) { var a = casPrev[c.id]; if (a === 'autorizada' && c.estado === 'colocada') { sonido(); mensaje('🔔 El consultante eligió el personaje del representante ' + c.numero + '.'); sincronizar(true); } });
     } else {
       var l = $('m-elec-lista'); l.textContent = ''; $('cs-vacio').hidden = lista.length > 0;
-      lista.forEach(function (c) { var d = el('div', 'el-it'); d.appendChild(el('span', '', 'Representante ' + c.numero + (c.rol ? ' · ' + (ROLES[c.rol] ? ROLES[c.rol].et : c.rol) : '')));
+      lista.forEach(function (c) { var d = el('div', 'el-it'); d.appendChild(el('span', '', 'Representante ' + c.numero));
         d.appendChild(el('i', '', c.estado === 'espera' ? 'Esperando autorización' : c.estado === 'autorizada' ? '¡Elige su personaje!' : 'Colocado · muévelo a su lugar')); l.appendChild(d); });
       var av = $('m-aviso-con'), pri = aut[0]; state.hayAut = !!pri; av.hidden = !pri; $('m-gal').classList.toggle('llama', !!pri);
-      if (pri) av.textContent = '👉 Tu terapeuta creó al Representante ' + pri.numero + (pri.rol ? ' (' + (ROLES[pri.rol] ? ROLES[pri.rol].et : pri.rol) + ')' : '') + '. Elige su personaje en la columna de personajes.';
+      if (pri) av.textContent = '👉 Tu terapeuta creó al Representante ' + pri.numero + '. Elige su personaje en la columna de personajes.';
       if (pri && casPrev && casPrev[pri.id] !== 'autorizada') { sonido(); mensaje('🔔 Es tu turno: elige un personaje.'); }
     }
     casPrev = {}; lista.forEach(function (c) { casPrev[c.id] = c.estado; });
@@ -1806,7 +1806,19 @@ body.vista-con .m-editor{grid-template-columns:minmax(0,1fr) 300px}
     window.pintarCerrada = pintarCerrada;
     function pintarCerrada() {
       $('m-cerrada-aviso').hidden = !state.cerrada; $('m-cerrar').hidden = !!state.cerrada;
-      if (state.cerrada && !CFG.esTerapeuta) { document.body.classList.add('mesa-cerrada'); }
+      if (state.cerrada && !CFG.esTerapeuta) { document.body.classList.add('mesa-cerrada'); irAMesaNueva(); }
+    }
+    // Si el terapeuta cerró esta mesa y abrió otra, el consultante pasa a la mesa abierta (ahí están sus casillas autorizadas)
+    var buscandoNueva = false;
+    function irAMesaNueva() {
+      if (buscandoNueva || CFG.esTerapeuta) return; buscandoNueva = true;
+      api('lista').then(function (j) {
+        var ab = (j.mesas || []).filter(function (m) { return !m.cerrada_en && +m.id !== +state.id; })[0];
+        if (!ab) { buscandoNueva = false; return; }
+        var av = $('m-cerrada-aviso'), bt = el('button', 'm-btn'); bt.type = 'button'; bt.textContent = 'Ir a la mesa nueva →';
+        bt.addEventListener('click', function () { location.href = '/mesa-sistemica.php?id=' + ab.id; });
+        av.appendChild(bt); setTimeout(function () { location.href = '/mesa-sistemica.php?id=' + ab.id; }, 4000);
+      }).catch(function () { buscandoNueva = false; });
     }
     // Guarda si hace falta; resuelve true si quedó guardada
     function asegurarGuardada() {
